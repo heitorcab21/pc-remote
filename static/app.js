@@ -18,7 +18,7 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('pcr.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { localStorage.setItem('pcr.' + k, JSON.stringify(v)); },
 };
-const settings = Object.assign({ sens: 1.6, accel: 0.8, scroll: 1.0, natural: false, vibrate: true, tapClick: true, autoFull: true, fillNotch: true,
+const settings = Object.assign({ sens: 1.6, accel: 0.8, scroll: 1.0, natural: false, vibrate: true, tapClick: true, autoFull: true, fillNotch: true, micEcho: true, micNoise: true, micGain: 1,
   mirrorQ: 'med', mirrorFps: 12 }, store.get('settings', {}));
 const saveSettings = () => store.set('settings', settings);
 const applyNotch = () => document.body.classList.toggle('nofill', !settings.fillNotch);
@@ -467,11 +467,13 @@ function viewTrackpad() {
     const m = settings.sens * (1 + settings.accel * Math.min(v, 40) / 12);
     ax += dx * m; ay += dy * m; schedule();
   };
-  const addScroll = (dy) => { sAcc += (settings.natural ? dy : -dy) * 4 * settings.scroll; schedule(); };
+  const addScroll = (dy) => { sAcc += (settings.natural ? -dy : dy) * 4 * settings.scroll; schedule(); };
 
   let touches = {}, maxF = 0, t0 = 0, moved = 0, last = null, lastTapEnd = 0, tapTimer = null, dragCand = false, dragging = false;
   const avgY = (ts) => [...ts].reduce((s, t) => s + t.clientY, 0) / ts.length;
   const avgX = (ts) => [...ts].reduce((s, t) => s + t.clientX, 0) / ts.length;
+  const pinch = { mode: null, dd: 0, pan: 0, acc: 0 };
+  const endPinch = () => { if (pinch.mode === 'zoom') send({ t: 'ku', k: 'ctrl' }); Object.assign(pinch, { mode: null, dd: 0, pan: 0, acc: 0 }); };
   pad.addEventListener('touchstart', (e) => {
     e.preventDefault();
     if (e.touches.length === 1) {
@@ -479,6 +481,7 @@ function viewTrackpad() {
       if (tapTimer) { clearTimeout(tapTimer); tapTimer = null; dragCand = true; } else dragCand = false;
     }
     maxF = Math.max(maxF, e.touches.length);
+    if (e.touches.length !== 2) endPinch();
     last = { x: avgX(e.touches), y: avgY(e.touches), n: e.touches.length };
   }, { passive: false });
   pad.addEventListener('touchmove', (e) => {
@@ -490,11 +493,25 @@ function viewTrackpad() {
     if (n === 1) {
       if (dragCand && !dragging && moved > 6) { dragging = true; send({ t: 'down', b: 'left' }); buzz(20); }
       addMove(dx, dy);
-    } else if (n === 2) addScroll(dy);
+    } else if (n === 2) {
+      const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+      const dd = last.dist ? dist - last.dist : 0;
+      if (!pinch.mode) {                       // decide: pinça (zoom) ou dois dedos juntos (rolar)
+        pinch.dd += dd; pinch.pan += Math.abs(dy);
+        if (Math.abs(pinch.dd) > 22 && Math.abs(pinch.dd) > pinch.pan) { pinch.mode = 'zoom'; send({ t: 'kd', k: 'ctrl' }); buzz(10); }
+        else if (pinch.pan > 14) pinch.mode = 'scroll';
+      }
+      if (pinch.mode === 'zoom') {
+        pinch.acc += dd;
+        while (Math.abs(pinch.acc) >= 28) { const s = Math.sign(pinch.acc); send({ t: 'scroll', dy: 120 * s }); pinch.acc -= 28 * s; }
+      } else if (pinch.mode === 'scroll') addScroll(dy);
+      last = { x, y, n, dist }; return;
+    }
     last = { x, y, n };
   }, { passive: false });
   pad.addEventListener('touchend', (e) => {
     e.preventDefault();
+    if (e.touches.length < 2) endPinch();
     if (e.touches.length) { last = { x: avgX(e.touches), y: avgY(e.touches), n: e.touches.length }; return; }
     const quickTap = Date.now() - t0 < 250 && moved < 12;
     if (dragging) { send({ t: 'up', b: 'left' }); dragging = false; dragCand = false; return; }
@@ -511,10 +528,33 @@ function viewTrackpad() {
   function mm(e) { if (!mdown) return; const dx = e.clientX - mdown.x, dy = e.clientY - mdown.y; mdown.m += Math.abs(dx) + Math.abs(dy); mdown.x = e.clientX; mdown.y = e.clientY; addMove(dx, dy); }
   pad.addEventListener('mouseup', () => { if (mdown && mdown.m < 4) send({ t: 'click', b: 'left' }); mdown = null; });
 
-  let sy = null;
+  let sy = null, edge = 0, edgeT = 0, edgeRaf = 0;
+  const edgeZone = (y) => {
+    const r = strip.getBoundingClientRect(), p = (y - r.top) / r.height;
+    return p < 0.15 ? -1 : p > 0.85 ? 1 : 0;      // -1 = ponta de cima, 1 = ponta de baixo
+  };
+  const edgeLoop = () => {
+    edgeRaf = 0;
+    if (!edge) return;
+    const held = (performance.now() - edgeT) / 1000;
+    addScroll(edge * Math.min(9, 3 + held * 4));    // acelera enquanto segura
+    edgeRaf = requestAnimationFrame(edgeLoop);
+  };
+  const setEdge = (z) => {
+    if (z === edge) return;
+    edge = z; strip.classList.toggle('edge-up', z < 0); strip.classList.toggle('edge-down', z > 0);
+    if (z) { edgeT = performance.now(); buzz(8); if (!edgeRaf) edgeRaf = requestAnimationFrame(edgeLoop); }
+  };
   strip.addEventListener('touchstart', (e) => { e.preventDefault(); sy = e.touches[0].clientY; }, { passive: false });
-  strip.addEventListener('touchmove', (e) => { e.preventDefault(); const y = e.touches[0].clientY; addScroll((y - sy) * 1.5); sy = y; }, { passive: false });
-  cleanup = () => { window.removeEventListener('mousemove', mm); if (dragLock) send({ t: 'up', b: 'left' }); if (dragging) send({ t: 'up', b: 'left' }); };
+  strip.addEventListener('touchmove', (e) => {
+    e.preventDefault(); const y = e.touches[0].clientY;
+    setEdge(edgeZone(y));
+    if (!edge) addScroll((y - sy) * 1.5);
+    sy = y;
+  }, { passive: false });
+  const stripEnd = () => setEdge(0);
+  strip.addEventListener('touchend', stripEnd); strip.addEventListener('touchcancel', stripEnd);
+  cleanup = () => { setEdge(0); endPinch(); window.removeEventListener('mousemove', mm); if (dragLock) send({ t: 'up', b: 'left' }); if (dragging) send({ t: 'up', b: 'left' }); };
 }
 
 // ============================================================ TECLADO ESTENDIDO
@@ -556,12 +596,16 @@ function viewKeyboard() {
 function setupKbBar() {
   const bar = $('#kbBar'), row = $('.mods-row', bar), ta = $('#globalKb');
   const k = (l, key) => h('button', { class: 'btn', onclick: () => pressWithMods(key) }, l);
-  row.append(...['ctrl', 'alt', 'shift', 'win'].map(modBtn), k('Esc', 'esc'), k('Tab', 'tab'), k('◀', 'left'), k('▲', 'up'), k('▼', 'down'), k('▶', 'right'),
-    k('⌫', 'backspace'), k('Del', 'delete'), k('↵', 'enter'), k('Home', 'home'), k('End', 'end'),
-    ...Array.from({ length: 12 }, (_, i) => k('F' + (i + 1), 'f' + (i + 1))),
-    h('button', { class: 'btn', title: 'Fechar teclado', onclick: () => toggleKb() }, '✕'));
+  // só o que o teclado do celular não tem; o resto fica no ⋯
+  const more = h('button', { class: 'btn', title: 'Mais teclas', onclick: () => { bar.classList.toggle('more'); more.classList.toggle('on'); } }, '⋯');
+  const x = (el) => { el.classList.add('extra'); return el; };
+  row.append(...['ctrl', 'alt', 'shift', 'win'].map(modBtn), k('Esc', 'esc'), k('Tab', 'tab'), k('◀', 'left'), k('▲', 'up'), k('▼', 'down'), k('▶', 'right'), more,
+    ...[k('Del', 'delete'), k('Home', 'home'), k('End', 'end'), k('PgUp', 'pageup'), k('PgDn', 'pagedown'),
+      ...Array.from({ length: 12 }, (_, i) => k('F' + (i + 1), 'f' + (i + 1))),
+      h('button', { class: 'btn', title: 'Fechar teclado', onclick: () => toggleKb() }, '✕')].map(x));
   attachLive(ta);
   $('#kbBtn').onclick = () => toggleKb();
+  $('#micBtn').onclick = () => go('mic');
   // teclas especiais (Ctrl, setas...) só aparecem enquanto o teclado do celular está aberto
   ta.addEventListener('focus', () => { bar.classList.add('typing'); refreshMods(); });
   ta.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== ta) bar.classList.remove('typing'); }, 120));
@@ -592,6 +636,137 @@ function fitKbBar() {
   view.style.paddingBottom = bar.classList.contains('hidden') ? '' : bar.offsetHeight + 'px';
 }
 new ResizeObserver(fitKbBar).observe($('#kbBar'));
+
+// ============================================================ CELULAR COMO MICROFONE DO PC
+// Áudio do microfone → PCM 16 bits → WebSocket /mic → o PC toca num cabo de áudio virtual
+// (VB-CABLE, Steam Streaming Microphone...) que os programas usam como microfone.
+const mic = { on: false, starting: false, ws: null, stream: null, ctx: null, level: 0, pick: '', device: '', wake: null, user: false, listeners: new Set() };
+const micNotify = () => { $('#micBtn').classList.toggle('hidden', !mic.on); mic.listeners.forEach((f) => f()); };
+async function micStart(device) {
+  if (mic.on || mic.starting) return;
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+    toast('O microfone só funciona no app instalável (link https do GitHub)', true); return;
+  }
+  mic.starting = true; mic.user = true; mic.device = device || mic.device; micNotify();
+  try {
+    mic.stream = await navigator.mediaDevices.getUserMedia({ audio: {
+      channelCount: 1, echoCancellation: settings.micEcho, noiseSuppression: settings.micNoise, autoGainControl: true } });
+  } catch (e) {
+    mic.starting = false; micNotify(); toast('Sem permissão para o microfone do celular', true); return;
+  }
+  let ctx;
+  try { ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' }); } catch { ctx = new AudioContext(); }
+  mic.ctx = ctx;
+  const code = "class P extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor('pcr-mic',P)";
+  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'application/javascript' })));
+  const src = ctx.createMediaStreamSource(mic.stream);
+  const node = new AudioWorkletNode(ctx, 'pcr-mic');
+  const silent = ctx.createGain(); silent.gain.value = 0;
+  src.connect(node); node.connect(silent).connect(ctx.destination);
+  const CH = Math.round(ctx.sampleRate * 0.02);   // envia de 20 em 20 ms
+  let pend = new Int16Array(CH), n = 0, peak = 0;
+  node.port.onmessage = (e) => {
+    const f = e.data, g = settings.micGain;
+    for (let i = 0; i < f.length; i++) {
+      const v = Math.max(-1, Math.min(1, f[i] * g));
+      peak = Math.max(peak, Math.abs(v));
+      pend[n++] = v * 32767;
+      if (n === CH) {
+        const w = mic.ws;
+        if (w && w.readyState === 1 && w.bufferedAmount < 64000) w.send(pend.buffer);
+        pend = new Int16Array(CH); n = 0;
+        mic.level = mic.level * 0.6 + peak * 0.4; peak = 0;
+        mic.listeners.forEach((l) => l(true));
+      }
+    }
+  };
+  micConnect(ctx.sampleRate);
+  try { mic.wake = await navigator.wakeLock?.request('screen'); } catch { }
+}
+function micConnect(rate) {
+  const w = mic.ws = new WebSocket(SERVER.replace(/^http/, 'ws') + `/mic?t=${encodeURIComponent(TOKEN)}`);
+  w.binaryType = 'arraybuffer';
+  w.onopen = () => w.send(JSON.stringify({ rate, device: mic.device }));
+  w.onmessage = (e) => {
+    const d = JSON.parse(e.data);
+    if (d.t === 'ok') { mic.on = true; mic.starting = false; mic.pick = d.pick; mic.device = d.device; buzz(20); micNotify(); }
+    else if (d.t === 'error') {
+      micStop(false);
+      if (d.msg === 'nocable') { toast('Falta o microfone virtual no PC (veja as instruções)', true); }
+      else toast('Microfone: ' + d.msg, true);
+    }
+  };
+  w.onclose = () => {
+    if (mic.ws !== w) return;
+    if (mic.user && mic.stream) {           // caiu a conexão: tenta de novo
+      mic.on = false; micNotify();
+      setTimeout(() => { if (mic.user && mic.stream && mic.ws === w) micConnect(rate); }, 1500);
+    }
+  };
+}
+function micStop(byUser = true) {
+  mic.user = false; mic.on = false; mic.starting = false;
+  const w = mic.ws; mic.ws = null; try { w && w.close(); } catch { }
+  mic.stream?.getTracks().forEach((t) => t.stop()); mic.stream = null;
+  mic.ctx?.close().catch(() => { }); mic.ctx = null;
+  mic.wake?.release().catch(() => { }); mic.wake = null;
+  mic.level = 0; micNotify();
+  if (byUser) buzz(15);
+}
+document.addEventListener('visibilitychange', async () => {
+  if (!document.hidden && mic.user && mic.stream && !mic.wake) { try { mic.wake = await navigator.wakeLock?.request('screen'); } catch { } }
+  if (!document.hidden && mic.ctx?.state === 'suspended') mic.ctx.resume().catch(() => { });
+});
+
+function viewMic() {
+  const btn = h('button', { class: 'mic' }, '🎤');
+  const state = h('div', { class: 'heard' }, '');
+  const meter = h('div', { class: 'meter' }, h('div', { class: 'meter-fill' }));
+  const sel = h('select', { onchange: () => { mic.device = sel.value; if (mic.on) { micStop(false); micStart(sel.value); } } });
+  const pickNote = h('p', { class: 'note' });
+  const help = h('div', { class: 'card hidden' },
+    h('b', {}, '⚠️ Falta o microfone virtual no PC'),
+    h('p', { class: 'note', html: 'O Windows não deixa um programa criar microfone sozinho; é preciso um “cabo de áudio virtual” (grátis):<br>1. No PC, baixe o <b>VB-CABLE</b> em <b>vb-audio.com/Cable</b><br>2. Extraia o zip, clique com o botão direito em <b>VBCABLE_Setup_x64.exe</b> → <b>Executar como administrador</b> → <b>Install Driver</b><br>3. Reinicie o PC e volte aqui. (O VoiceMeeter também serve.)' }),
+    h('button', { class: 'secondary', onclick: () => refresh() }, '🔄 Verificar de novo'));
+  const fill = $('.meter-fill', meter);
+  const draw = (levelOnly) => {
+    fill.style.width = Math.min(100, Math.round(mic.level * 140)) + '%';
+    if (levelOnly === true) return;
+    btn.classList.toggle('listening', mic.on);
+    btn.textContent = mic.starting ? '⏳' : '🎤';
+    state.textContent = mic.on ? 'Microfone ligado: fale normalmente' : mic.starting ? 'Ligando...' : 'Toque para ligar o microfone';
+    pickNote.innerHTML = mic.on || sel.value
+      ? `No programa do PC (Claude, Discord, Meet, jogo...), escolha o microfone <b>${(mic.on ? mic.pick : sel.selectedOptions[0]?.dataset.pick) || ''}</b>.`
+      : '';
+  };
+  btn.onclick = () => (mic.on || mic.starting) ? micStop() : micStart(sel.value);
+  async function refresh() {
+    try {
+      const r = await api('/api/mic');
+      sel.innerHTML = '';
+      r.devices.forEach((d) => { const o = h('option', { value: d.name }, d.name); o.dataset.pick = d.pick; sel.append(o); });
+      if (mic.device && r.devices.some((d) => d.name === mic.device)) sel.value = mic.device;
+      help.classList.toggle('hidden', r.devices.length > 0);
+      btn.disabled = !r.devices.length;
+      sel.parentElement.classList.toggle('hidden', !r.devices.length);
+    } catch { toast('Atualize o programa do PC para usar o microfone', true); }
+    draw();
+  }
+  const check = (label, key) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings[key] || null,
+    onchange: (e) => { settings[key] = e.target.checked; saveSettings(); if (mic.on) { micStop(false); micStart(sel.value); } } }), label);
+  const gainVal = h('b', {}, settings.micGain + 'x');
+  const gain = h('input', { type: 'range', class: 'slider', min: 0.5, max: 4, step: 0.1, value: settings.micGain,
+    oninput: () => { settings.micGain = +gain.value; gainVal.textContent = gain.value + 'x'; saveSettings(); } });
+  view.append(btn, state, meter, pickNote, help,
+    h('div', { class: 'stack' },
+      h('label', { class: 'field' }, h('span', {}, 'Microfone virtual do PC'), sel),
+      h('label', { class: 'field' }, h('span', {}, 'Volume: ', gainVal), gain),
+      check('Cancelamento de eco', 'micEcho'), check('Redução de ruído', 'micNoise'),
+      h('p', { class: 'note' }, 'Continua ligado se você trocar de controle (ícone 🎤 no topo). Deixe o app aberto: a tela fica acesa enquanto o microfone está ligado.')));
+  mic.listeners.add(draw);
+  refresh();
+  cleanup = () => mic.listeners.delete(draw);
+}
 
 // ============================================================ DUPLICAÇÃO DE TELA
 function viewMirror() {
@@ -933,7 +1108,7 @@ function renderSettings() {
   view.append(
     h('h2', {}, 'Mouse'), h('div', { class: 'stack' },
       slider('Sensibilidade', 'sens', 0.5, 4, 0.1), slider('Aceleração', 'accel', 0, 2, 0.1), slider('Velocidade da rolagem', 'scroll', 0.2, 3, 0.1),
-      check('Rolagem natural (invertida)', 'natural'), check('Toque no trackpad = clique', 'tapClick'),
+      check('Inverter direção da rolagem', 'natural'), check('Toque no trackpad = clique', 'tapClick'),
       check('Celular deitado: tela cheia automática (esconde a barra do navegador)', 'autoFull')),
     h('h2', {}, 'Tela'), h('div', { class: 'stack' },
       check('Preencher a área da câmera (sem bordas pretas com o celular deitado)', 'fillNotch', applyNotch),
@@ -953,7 +1128,7 @@ let deferredInstall = null;
 const installBtn = h('button', { class: 'primary hidden', onclick: async () => { if (!deferredInstall) return; deferredInstall.prompt(); deferredInstall = null; installBtn.classList.add('hidden'); } }, '📲 Instalar como app');
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; installBtn.classList.remove('hidden'); });
 
-const SPECIAL_VIEWS = { trackpad: viewTrackpad, keyboard: viewKeyboard, mirror: viewMirror, voice: viewVoice, windows: viewWindows,
+const SPECIAL_VIEWS = { trackpad: viewTrackpad, keyboard: viewKeyboard, mirror: viewMirror, voice: viewVoice, mic: viewMic, windows: viewWindows,
   procs: viewProcs, files: viewFiles, clipboard: viewClipboard, run: viewRun, nfc: viewNfc, editor: viewEditor };
 
 // ============================================================ início

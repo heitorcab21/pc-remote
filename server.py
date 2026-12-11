@@ -812,6 +812,125 @@ async def handle_msg(d):
     return None
 
 CLIENTS = set()           # celulares conectados agora (mostrado na janela)
+
+# ------------------------------------------------------------ celular como microfone do PC
+# O áudio do celular chega pelo /mic e é tocado num "cabo de áudio virtual". Os programas do PC
+# (Discord, Claude, Meet...) escolhem o lado "microfone" desse cabo.
+MIC_CABLES = [  # (saída onde o PC Remote toca, microfone que os programas devem escolher)
+    ("CABLE Input", "CABLE Output (VB-Audio Virtual Cable)"),
+    ("VoiceMeeter Input", "VoiceMeeter Output"),
+    ("VoiceMeeter Aux Input", "VoiceMeeter Aux Output"),
+]
+MIC_STATE = {"active": 0}
+
+def mic_devices():
+    """Cabos virtuais encontrados: [{name, pick, index}] (prefere WASAPI, depois DirectSound, depois MME)."""
+    try:
+        import sounddevice as sd
+        devs, apis = sd.query_devices(), sd.query_hostapis()
+    except Exception as e:
+        print("Sem áudio:", repr(e))
+        return []
+    order = {"Windows WASAPI": 0, "Windows DirectSound": 1, "MME": 2}
+    found = {}
+    for i, d in enumerate(devs):
+        if d["max_output_channels"] <= 0:
+            continue
+        api = apis[d["hostapi"]]["name"]
+        if api not in order:
+            continue
+        for key, pick in MIC_CABLES:
+            if key.lower() in d["name"].lower() and not (key == "VoiceMeeter Input" and "aux" in d["name"].lower()):
+                cur = found.get(key)
+                if cur is None or order[api] < cur["rank"]:
+                    found[key] = {"name": key, "pick": pick, "index": i, "api": api, "rank": order[api],
+                                  "rate": int(d["default_samplerate"]), "ch": min(2, d["max_output_channels"])}
+                break
+    return [found[k] for k, _ in MIC_CABLES if k in found]
+
+async def mic_status(request):
+    return web.json_response({"devices": [{"name": d["name"], "pick": d["pick"]} for d in mic_devices()],
+                              "active": MIC_STATE["active"]})
+
+async def mic_handler(request):
+    """WebSocket: 1ª mensagem texto {"rate": 48000, "device": "..."}; depois binário PCM int16 mono."""
+    import sounddevice as sd
+    import numpy as np
+    ws = web.WebSocketResponse(heartbeat=20, max_msg_size=1024 * 1024)
+    await ws.prepare(request)
+    devs = mic_devices()
+    if not devs:
+        await ws.send_json({"t": "error", "msg": "nocable"})
+        await ws.close()
+        return ws
+    stream = None
+    buf = bytearray()
+    lock = threading.Lock()
+    state = {"started": False}
+    try:
+        first = await ws.receive(timeout=10)
+        cfg = json.loads(first.data) if first.type == WSMsgType.TEXT else {}
+        rate = int(cfg.get("rate") or 48000)
+        dev = next((d for d in devs if d["name"] == cfg.get("device")), devs[0])
+        ch = dev["ch"]
+        prebuf, maxbuf = int(rate * 0.06) * 2, int(rate * 0.30) * 2   # 60 ms de folga, no máximo 300 ms de atraso
+
+        def callback(outdata, frames, _time, _status):
+            need = frames * 2
+            with lock:
+                if not state["started"] and len(buf) >= prebuf:
+                    state["started"] = True
+                if state["started"] and len(buf) >= need:
+                    chunk = bytes(buf[:need]); del buf[:need]
+                else:
+                    if state["started"] and len(buf) < need:
+                        state["started"] = False   # acabou o áudio: espera juntar de novo
+                    chunk = None
+            if chunk is None:
+                outdata[:] = b"\x00" * len(outdata)
+                return
+            mono = np.frombuffer(chunk, dtype=np.int16)
+            outdata[:] = (np.repeat(mono, ch) if ch > 1 else mono).tobytes()
+
+        extra = sd.WasapiSettings(auto_convert=True) if dev["api"] == "Windows WASAPI" else None
+        try:
+            stream = sd.RawOutputStream(samplerate=rate, channels=ch, dtype="int16", device=dev["index"],
+                                        latency="low", callback=callback, extra_settings=extra)
+        except Exception:   # taxa não aceita: usa a do aparelho e reamostra aqui
+            dev_rate = dev["rate"]
+            stream = sd.RawOutputStream(samplerate=dev_rate, channels=ch, dtype="int16", device=dev["index"],
+                                        latency="low", callback=callback, extra_settings=extra)
+            cfg["resample"] = (rate, dev_rate)
+        stream.start()
+        MIC_STATE["active"] += 1
+        await ws.send_json({"t": "ok", "device": dev["name"], "pick": dev["pick"]})
+        async for msg in ws:
+            if msg.type != WSMsgType.BINARY:
+                continue
+            data = msg.data
+            if "resample" in cfg:
+                a, b = cfg["resample"]
+                x = np.frombuffer(data, dtype=np.int16).astype(np.float32)
+                n = max(1, int(len(x) * b / a))
+                data = np.interp(np.linspace(0, len(x) - 1, n), np.arange(len(x)), x).astype(np.int16).tobytes()
+            with lock:
+                buf.extend(data)
+                if len(buf) > maxbuf:          # rede engasgou: joga fora o atraso acumulado
+                    del buf[:len(buf) - prebuf]
+    except Exception as e:
+        print("Microfone:", repr(e))
+        try:
+            await ws.send_json({"t": "error", "msg": str(e)})
+        except Exception:
+            pass
+    finally:
+        if stream is not None:
+            MIC_STATE["active"] = max(0, MIC_STATE["active"] - 1)
+            try:
+                stream.stop(); stream.close()
+            except Exception:
+                pass
+    return ws
 UI_QUEUE = None           # fila de pedidos para a janela ("show", "quit")
 
 async def show_window(request):
@@ -1055,6 +1174,8 @@ def build_app():
     r.add_get("/sw.js", sw)
     r.add_get("/pair", pair)
     r.add_get("/ws", ws_handler)
+    r.add_get("/mic", mic_handler)
+    r.add_get("/api/mic", mic_status)
     r.add_get("/mjpeg", mjpeg)
     r.add_get("/shot", shot)
     r.add_get("/a/{act:.+}", action_url)
@@ -1267,7 +1388,8 @@ def run_window(on_quit, startup):
     def tick():
         n = len(CLIENTS)
         if n:
-            status.config(text=f"Celular conectado ({n})", fg=GREEN)
+            mic = "  •  🎤 microfone do celular ligado" if MIC_STATE["active"] else ""
+            status.config(text=f"Celular conectado ({n}){mic}", fg=GREEN)
         else:
             status.config(text="Nenhum celular conectado ainda: escaneie um QR code abaixo", fg=MUTED)
         try:

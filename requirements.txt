@@ -5,3 +5,5 @@ psutil>=5.9
 qrcode[pil]>=7.4
 cryptography>=41
 pystray>=0.19
+sounddevice
+numpy

@@ -48,7 +48,14 @@ Dica: **segure qualquer botão** para adicioná-lo às ações rápidas, gravar 
 ### O que não dá para fazer
 - **Ações via IV (infravermelho)**: o navegador não tem acesso ao emissor IR do celular. Isso só dá com app nativo Android.
 - **Widgets na tela inicial do Android**: PWA não cria widgets. Os substitutos são as ações rápidas do ícone, os links de ação e as tags NFC.
-- **Usar o celular como microfone do PC**: os comandos de voz usam o microfone, mas o áudio não vira um microfone do Windows (isso exige um driver de áudio virtual).
+- **Desbloquear a tela de senha do Windows**: o Windows não deixa programas digitarem na tela de entrada/bloqueio. Para usar o PC sem teclado, ative a entrada automática (Sysinternals **Autologon** ou `netplwiz`) e em Configurações → Contas → Opções de entrada deixe **"Exigir entrada" = Nunca**.
+
+## Celular como microfone do PC
+
+Controle **🎤 Celular como microfone do PC** (no app instalável). O áudio vai para um cabo de áudio virtual e os programas do PC (Claude, Discord, Meet, jogos) usam como microfone:
+
+1. Instale no PC o **VB-CABLE** (grátis, vb-audio.com/Cable) → reinicie.
+2. No app, toque no 🎤. No programa do PC escolha o microfone **CABLE Output (VB-Audio Virtual Cable)**.
 
 ## Segurança
 O endereço tem um código secreto (`?t=...`), guardado em `PCRemote-dados/config.json` (ao lado do .exe) ou `data/config.json` (rodando pelo código). Só quem tem esse código controla o PC. Para trocar o código, apague esse `config.json` e reinicie (vai precisar escanear o QR de novo).

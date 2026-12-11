@@ -14,6 +14,7 @@ const SPECIAL = [
   R('keyboard', 'Teclado', '⌨️', 'Básico', 0, [], { special: 'keyboard' }),
   R('mirror', 'Duplicação de tela', '🖥️', 'Básico', 0, [], { special: 'mirror' }),
   R('voice', 'Comandos de voz', '🎙️', 'Básico', 0, [], { special: 'voice' }),
+  R('mic', 'Celular como microfone do PC', '🎤', 'Básico', 0, [], { special: 'mic' }),
   R('windows', 'Janelas abertas', '🗔', 'Sistema', 0, [], { special: 'windows' }),
   R('procs', 'Gerenciador de tarefas', '📊', 'Sistema', 0, [], { special: 'procs' }),
   R('files', 'Arquivos', '📁', 'Sistema', 0, [], { special: 'files' }),
