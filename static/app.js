@@ -489,6 +489,14 @@ function viewTrackpad() {
     return el;
   };
   const dragLock = false;
+  const svgI = (inner, size = 22) => h('span', { class: 'ic', html: `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">${inner}</svg>` });
+  const SPK = '<path fill="currentColor" d="M2.5 9h3.8L11 5.2v13.6L6.3 15H2.5z"/>';
+  // projetor de cinema antigo: dois rolos de filme em cima, corpo, lente e pezinhos
+  const PROJ = '<g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round">'
+    + '<circle cx="6.5" cy="6" r="3.6"/><circle cx="14.5" cy="6" r="3.6"/><rect x="2.5" y="11" width="13" height="7.5" rx="1.6"/>'
+    + '<path d="M15.5 13.2l5.5-2.2v7.5l-5.5-2.2M5.5 18.5l-1.5 3M12.5 18.5l1.5 3"/></g>'
+    + '<g fill="currentColor"><circle cx="6.5" cy="6" r="1.1"/><circle cx="14.5" cy="6" r="1.1"/><circle cx="6.5" cy="14.7" r="1.4"/></g>';
+  const GEAR = '<path fill="currentColor" fill-rule="evenodd" d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.47.47 0 0 0-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87a.47.47 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.48.48 0 0 0-.12-.61zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z"/>';
   // tecla que repete enquanto o dedo estiver em cima (volume)
   const rep = (txt, title, k, repeat = true) => {
     const el = h('button', { class: 'tool', title }, txt);
@@ -508,14 +516,13 @@ function viewTrackpad() {
     h('div', { class: 'pad-tools' },
       h('button', { class: 'tool menu-tool only-land', title: 'Voltar ao menu', onclick: () => go('home') },
         h('span', { html: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" d="M20 12H5m6-7-7 7 7 7"/></svg>' }), h('small', {}, 'Menu')),
-      tool(h('span', { html: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M9 4h6l1.6 2H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h3.4zm3 4.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zm0 2a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z"/></svg>' }), 'Print: recortar a tela (Win+Shift+S)', () => { buzz(); send({ t: 'key', k: 'win+shift+s' }); }, 'print-tool'),
-      tool('⌨', 'Abrir o teclado do celular', () => { const ta = $('#globalKb'); document.activeElement === ta ? ta.blur() : ta.focus(); }),
+      tool(svgI(PROJ, 24), 'Print: recortar a tela (Win+Shift+S)', () => { buzz(); send({ t: 'key', k: 'win+shift+s' }); }, 'print-tool'),
+      rep(svgI(SPK + '<path d="M15.5 12h6M18.5 9v6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>'), 'Aumentar volume (segure para repetir)', 'volup'),
+      rep(svgI(SPK + '<path d="M15.5 12h6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>'), 'Abaixar volume (segure para repetir)', 'voldown'),
+      rep(svgI(SPK + '<path d="M16 9.5l5 5M21 9.5l-5 5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>'), 'Silenciar / tirar do mudo', 'mute', false),
       fsBtn,
-      tool('⚙', 'Sensibilidade', () => go('settings'))),
+      tool(svgI(GEAR, 24), 'Configurações', () => go('settings'), 'gear-tool')),
     h('div', { class: 'pad-quick' },
-      rep('🔉', 'Abaixar volume (segure para repetir)', 'voldown'),
-      rep('🔇', 'Mudo', 'mute', false),
-      rep('🔊', 'Aumentar volume (segure para repetir)', 'volup'),
       h('button', { class: 'tool q-desk', title: 'Mostrar a área de trabalho (Win+D)', onclick: () => { buzz(); send({ t: 'key', k: 'win+d' }); } },
         h('span', { html: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M3 4h18v12H3zM5 6v8h14V6zM8 18h8v2H8z"/></svg>' }), h('small', {}, 'Área de trab.'))),
     h('div', { class: 'mouse-cluster' }, mb('Esq.', 'left'), mb('Meio', 'middle'), mb('Dir.', 'right'))));

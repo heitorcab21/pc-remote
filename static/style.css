@@ -303,20 +303,30 @@ label.check input { width: 22px; height: 22px; accent-color: var(--accent); }
 }
 
 /* volume e área de trabalho: grupinho no alto do trackpad */
-.pad-quick { position: absolute; display: flex; gap: 6px; z-index: 2; left: 8px; top: 68px; }
+.pad-quick { position: absolute; display: flex; gap: 6px; z-index: 2; left: 8px; bottom: 8px; }
 .pad-quick .tool { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; font-size: 18px; }
 .pad-quick .q-desk { width: auto; padding: 0 10px; display: flex; align-items: center; gap: 6px; }
 .pad-quick .q-desk small { font-size: 11px; font-weight: 600; }
 @media (orientation: landscape) and (max-height: 560px) {
-  .pad-quick { left: 50%; transform: translateX(-50%); top: 8px; }
+  .pad-quick { left: 50%; transform: translateX(-50%); top: 8px; bottom: auto; }
   .pad-quick .tool { height: 40px; width: 46px; flex: none; min-height: 0; }
   .pad-quick .q-desk { width: auto; }
 }
 
 /* botão de voltar ao menu: seta grande + "Menu" */
-.tool.menu-tool { flex-direction: column; gap: 0; line-height: 1; background: #2e7d5b; border-color: #43a77a; color: #fff; }
+.tool.menu-tool { flex-direction: column; gap: 0; line-height: 1; color: #fff; }
 .tool.menu-tool b { font-size: 26px; line-height: .8; font-weight: 800; }
 .tool.menu-tool small { font-size: 10.5px; font-weight: 700; }
 @media (orientation: landscape) and (max-height: 560px) {
   .pad-tools .tool.menu-tool { flex: 0 0 auto; min-height: 50px; }
+}
+
+/* coluna lateral com volume: um pouco mais compacta para caber tudo deitado */
+.pad-tools .tool .ic { display: inline-flex; }
+@media (orientation: landscape) and (max-height: 560px) {
+  .pad-tools { gap: 5px; }
+  .pad-tools .tool { min-height: 30px; }
+  .pad-tools .tool.menu-tool { min-height: 46px; }
+  .pad-tools .tool.fs-tool { min-height: 48px; }
+  .pad-tools .tool.fs-tool.fs-on { min-height: 56px; }
 }
