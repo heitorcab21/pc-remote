@@ -920,17 +920,68 @@ def text_caret():
         return None
     return (int(gi.hwndCaret), gi.rcCaret.left, gi.rcCaret.top)
 
+# Chrome, Edge, Discord e apps modernos não usam o cursor de texto clássico do Windows:
+# para eles pergunta à acessibilidade do Windows (UI Automation) se o item com foco é uma caixa de texto.
+_UIA = {"obj": None, "mod": None, "failed": False}
+UIA_EDIT, UIA_DOCUMENT, UIA_VALUE_PATTERN = 50004, 50030, 10002
+
+def uia_text_focus():
+    if _UIA["failed"]:
+        return None
+    try:
+        if _UIA["obj"] is None:
+            import comtypes, comtypes.client
+            comtypes.CoInitialize()
+            mod = comtypes.client.GetModule("UIAutomationCore.dll")
+            _UIA["mod"] = mod
+            _UIA["obj"] = comtypes.client.CreateObject("{ff48dba4-60ef-4201-aa87-54103eef594e}", interface=mod.IUIAutomation)
+        el = _UIA["obj"].GetFocusedElement()
+        if el is None or el.CurrentProcessId == os.getpid():
+            return None
+        ct = el.CurrentControlType
+        if ct not in (UIA_EDIT, UIA_DOCUMENT):
+            return None
+        try:   # caixa só de leitura (página da web, texto de ajuda) não conta
+            vp = el.GetCurrentPattern(UIA_VALUE_PATTERN)
+            if vp:
+                if vp.QueryInterface(_UIA["mod"].IUIAutomationValuePattern).CurrentIsReadOnly:
+                    return None
+            elif ct == UIA_DOCUMENT:
+                return None
+        except Exception:
+            if ct == UIA_DOCUMENT:
+                return None
+        r = el.CurrentBoundingRectangle
+        return ("uia", r.left, r.top)
+    except Exception as e:
+        print("UI Automation indisponível:", repr(e))
+        _UIA["failed"] = True
+        return None
+
+def text_focus():
+    return text_caret() or uia_text_focus()
+
+CARET_STATE = {"c": None}
+def caret_thread():
+    """Thread própria (a UI Automation pode demorar alguns ms e não pode travar o servidor)."""
+    while True:
+        time.sleep(0.25)
+        if not CLIENTS:
+            continue
+        try:
+            CARET_STATE["c"] = text_focus()
+        except Exception:
+            CARET_STATE["c"] = None
+
 async def caret_watch():
     last = None
+    threading.Thread(target=caret_thread, daemon=True).start()
     while True:
-        await asyncio.sleep(0.25)
+        await asyncio.sleep(0.15)
         if not CLIENTS:
             last = None
             continue
-        try:
-            c = text_caret()
-        except Exception:
-            c = None
+        c = CARET_STATE["c"]
         on = c is not None
         key = (on, c[0] if c else None)
         if key != (last or (None, None)):
@@ -1083,8 +1134,82 @@ async def shot(request):
 def jerr(e, status=400):
     return web.json_response({"error": str(e)}, status=status)
 
+# ------------------------------------------------------------ atualização do próprio programa
+VERSION = "dev"          # o build do GitHub troca pelo número da versão (ex.: 1.5.0)
+REPO = "heitorcab21/pc-remote"
+UPDATE = {"state": "idle", "msg": "", "latest": None, "available": False, "url": None}
+QUIT = {"fn": None}      # desliga este PC Remote (preenchido em run())
+
+def _vt(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v)[:3]) or (0,)
+
+def check_update():
+    import urllib.request
+    try:
+        req = urllib.request.Request(f"https://api.github.com/repos/{REPO}/releases/latest",
+                                     headers={"User-Agent": "PC-Remote", "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            d = json.loads(r.read().decode("utf-8"))
+        tag = d.get("tag_name", "").lstrip("v")
+        url = next((a["browser_download_url"] for a in d.get("assets", []) if a["name"].lower() == "pcremote.exe"), None)
+        newer = VERSION != "dev" and url is not None and _vt(tag) > _vt(VERSION)
+        UPDATE.update(latest=tag, url=url, available=newer,
+                      msg=f"Versão nova disponível: {tag}" if newer else f"Você já está na versão mais nova ({VERSION})")
+        if UPDATE["state"] in ("idle", "error"):
+            UPDATE["state"] = "idle"
+    except Exception as e:
+        UPDATE.update(msg=f"Não deu para buscar atualização: {e}")
+    return UPDATE
+
+def apply_update(show_window=True):
+    """Baixa o PCRemote.exe novo, troca pelo atual (o atual pode ser renomeado mesmo rodando) e reabre."""
+    import urllib.request
+    try:
+        if not getattr(sys, "frozen", False):
+            raise RuntimeError("só funciona no PCRemote.exe")
+        if not UPDATE.get("url"):
+            check_update()
+        if not UPDATE.get("available"):
+            UPDATE.update(state="idle"); return
+        UPDATE.update(state="download", msg=f"Baixando a versão {UPDATE['latest']}...")
+        exe = Path(sys.executable).resolve()
+        new, old = exe.with_name(exe.stem + ".new.exe"), exe.with_name(exe.stem + ".old.exe")
+        req = urllib.request.Request(UPDATE["url"], headers={"User-Agent": "PC-Remote"})
+        with urllib.request.urlopen(req, timeout=180) as r:
+            data = r.read()
+        if len(data) < 1_000_000 or data[:2] != b"MZ":
+            raise RuntimeError("arquivo baixado inválido")
+        new.write_bytes(data)
+        try:
+            old.unlink()
+        except FileNotFoundError:
+            pass
+        os.replace(exe, old)
+        os.replace(new, exe)
+        UPDATE.update(state="restart", msg="Reiniciando o PC Remote...")
+        args = [str(exe), "--after-update", str(os.getpid())] + ([] if show_window else ["--startup"])
+        # ambiente limpo: senão a versão nova reaproveita a pasta temporária da antiga (que é apagada ao fechar)
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("_PYI", "_MEI"))}
+        env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+        subprocess.Popen(args, cwd=str(exe.parent), env=env, close_fds=True, creationflags=0x00000008 | 0x00000200)
+        time.sleep(0.5)
+        if QUIT["fn"]:
+            QUIT["fn"]()
+        else:
+            os._exit(0)
+    except Exception as e:
+        UPDATE.update(state="error", msg=f"Não deu para atualizar: {e}")
+
+async def api_update(request):
+    if request.method == "POST":
+        if UPDATE["state"] not in ("download", "restart"):
+            threading.Thread(target=apply_update, args=(False,), daemon=True).start()
+        return web.json_response({"ok": True})
+    await run_blocking(check_update)
+    return web.json_response({"version": VERSION, **UPDATE})
+
 async def api_info(request):
-    return web.json_response({"host": socket.gethostname(), "monitors": monitors()[1:],
+    return web.json_response({"host": socket.gethostname(), "monitors": monitors()[1:], "version": VERSION,
                               "mirror": mss is not None, "token": TOKEN,
                               "https_port": CFG["https_port"], "http_port": CFG["http_port"],
                               "pages_url": CFG["pages_url"]})
@@ -1266,6 +1391,8 @@ def build_app():
     r.add_get("/ws", ws_handler)
     r.add_get("/mic", mic_handler)
     r.add_get("/api/mic", mic_status)
+    r.add_get("/api/update", api_update)
+    r.add_post("/api/update", api_update)
     r.add_post("/api/mic/install", mic_install)
     r.add_get("/mjpeg", mjpeg)
     r.add_get("/shot", shot)
@@ -1414,6 +1541,19 @@ def run_window(on_quit, startup):
         photos.append(ph)
         tk.Label(card, image=ph, bg=CARD).pack(pady=8)
         tk.Label(card, text=note, fg=MUTED, bg=CARD, font=(F, 9), wraplength=int(250 * dpi), justify="center").pack()
+    upd_row = tk.Frame(root, bg=BG)
+    upd_row.pack(side="bottom", pady=(0, 12))
+    upd_lbl = tk.Label(upd_row, text=f"Versão {VERSION}", fg=MUTED, bg=BG, font=(F, 10))
+    upd_lbl.pack(side="left", padx=6)
+    def upd_click():
+        if UPDATE.get("available"):
+            threading.Thread(target=apply_update, args=(True,), daemon=True).start()
+        else:
+            UPDATE["msg"] = "Buscando atualização..."
+            threading.Thread(target=check_update, daemon=True).start()
+    upd_btn = tk.Button(upd_row, text="🔄 Buscar atualização", command=upd_click, fg=FG, bg=BTN, activebackground=BTN,
+                        activeforeground=FG, relief="flat", font=(F, 10), padx=10, pady=3, cursor="hand2")
+    upd_btn.pack(side="left", padx=6)
     tk.Label(root, text=f"Endereço deste PC: {ip}   •   o celular precisa estar no mesmo Wi-Fi",
              fg=MUTED, bg=BG, font=(F, 10)).pack()
 
@@ -1426,6 +1566,8 @@ def run_window(on_quit, startup):
 
     icon = None
     notified = [False]
+    notified_upd = [False]
+    threading.Timer(8, check_update).start()      # confere sozinho uma vez ao abrir
 
     def show():
         root.deiconify()
@@ -1492,6 +1634,17 @@ def run_window(on_quit, startup):
             status.config(text=f"Celular conectado ({n}){mic}", fg=GREEN)
         else:
             status.config(text="Nenhum celular conectado ainda: escaneie um QR code abaixo", fg=MUTED)
+        if UPDATE.get("msg"):
+            upd_lbl.config(text=f"Versão {VERSION}  •  {UPDATE['msg']}", fg=GREEN if UPDATE.get("available") else MUTED)
+        busy = UPDATE.get("state") in ("download", "restart")
+        upd_btn.config(text=(f"⬇ Atualizar para {UPDATE['latest']}" if UPDATE.get("available") else "🔄 Buscar atualização"),
+                       bg="#1e6fd9" if UPDATE.get("available") else BTN, state="disabled" if busy else "normal")
+        if UPDATE.get("available") and not notified_upd[0] and icon is not None:
+            notified_upd[0] = True
+            try:
+                icon.notify(f"Versão nova do PC Remote ({UPDATE['latest']}). Abra a janela e clique em Atualizar.", "PC Remote")
+            except Exception:
+                pass
         if cable_btn is not None and CABLE_INSTALL["state"] != "idle":
             cable_btn.config(text=CABLE_INSTALL["msg"][:60], state="disabled" if CABLE_INSTALL["state"] in ("download", "confirm", "installing") else "normal")
         try:
@@ -1517,6 +1670,19 @@ def run_window(on_quit, startup):
 
 def run():
     startup = "--startup" in sys.argv
+    if "--after-update" in sys.argv:          # versão nova aberta pelo atualizador
+        for _ in range(60):
+            if not already_running():
+                break
+            time.sleep(0.5)
+        def clean_old():
+            exe = Path(sys.executable).resolve()
+            for _ in range(30):
+                try:
+                    exe.with_name(exe.stem + ".old.exe").unlink(missing_ok=True); return
+                except Exception:
+                    time.sleep(1)
+        threading.Thread(target=clean_old, daemon=True).start()
     if already_running():  # já está aberto: mostra a janela dele
         if not startup:
             try:
@@ -1542,6 +1708,7 @@ def run():
     t = threading.Thread(target=serve, daemon=True)
     t.start()
     started.wait(20)
+    QUIT["fn"] = lambda: (UI_QUEUE.put("quit") if UI_QUEUE is not None else loop.call_soon_threadsafe(stop.set))
     if console or not run_window(lambda: loop.call_soon_threadsafe(stop.set), startup):
         if not console and not startup:
             webbrowser.open(PAIR_URL())

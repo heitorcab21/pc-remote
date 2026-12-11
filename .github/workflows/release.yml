@@ -17,8 +17,11 @@ jobs:
           python-version: '3.12'
       - name: Instalar dependências
         run: pip install -r requirements.txt pyinstaller
+      - name: Gravar o número da versão
+        shell: bash
+        run: sed -i "s/^VERSION = \"dev\"/VERSION = \"${GITHUB_REF_NAME#v}\"/" server.py && grep -n '^VERSION' server.py
       - name: Gerar PCRemote.exe
-        run: pyinstaller --noconfirm --onefile --noconsole --name PCRemote --icon static/icon.ico --add-data "static;static" --hidden-import pystray._win32 server.py
+        run: pyinstaller --noconfirm --onefile --noconsole --name PCRemote --icon static/icon.ico --add-data "static;static" --hidden-import pystray._win32 --collect-submodules comtypes server.py
       - name: Publicar na página de Releases
         uses: softprops/action-gh-release@v2
         with:

@@ -50,6 +50,10 @@ Dica: **segure qualquer botão** para adicioná-lo às ações rápidas, gravar 
 - **Widgets na tela inicial do Android**: PWA não cria widgets. Os substitutos são as ações rápidas do ícone, os links de ação e as tags NFC.
 - **Desbloquear a tela de senha do Windows**: o Windows não deixa programas digitarem na tela de entrada/bloqueio. Para usar o PC sem teclado, ative a entrada automática (Sysinternals **Autologon** ou `netplwiz`) e em Configurações → Contas → Opções de entrada deixe **"Exigir entrada" = Nunca**.
 
+## Atualizar o programa do PC
+
+A partir da v1.5.0 não precisa apagar e baixar de novo: na janela do PC Remote clique em **🔄 Buscar atualização** (ou no celular: Configurações → **Programa do PC**). Ele baixa a versão nova do GitHub, troca o arquivo e reabre sozinho. Ao abrir, ele também confere se tem versão nova e avisa.
+
 ## Celular como microfone do PC
 
 Controle **🎤 Celular como microfone do PC** (no app instalável). O áudio vai para um cabo de áudio virtual e os programas do PC (Claude, Discord, Meet, jogos) usam como microfone:

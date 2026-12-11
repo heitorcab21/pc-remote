@@ -7,3 +7,4 @@ cryptography>=41
 pystray>=0.19
 sounddevice
 numpy
+comtypes

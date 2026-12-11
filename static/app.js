@@ -94,12 +94,12 @@ function onMsg(d) {
   else if (d.t === 'caret') onPcCaret(d.on);
 }
 // o PC avisa quando aparece/some o cursor de texto (clicou numa caixa de texto)
-let lastPadTouch = 0, kbAutoOpened = false;
+let lastPadTouch = 0, kbAutoOpened = false, kbQuietUntil = 0;
 document.addEventListener('pointerdown', (e) => { if (!e.target.closest?.('#kbBar')) lastPadTouch = Date.now(); }, true);
 function onPcCaret(on) {
   if (!settings.autoKb || !kbDock) return;
   const ta = $('#globalKb');
-  if (on && document.activeElement !== ta && Date.now() - lastPadTouch < 4000) {
+  if (on && document.activeElement !== ta && Date.now() - lastPadTouch < 4000 && Date.now() > kbQuietUntil) {
     ta.focus(); try { navigator.virtualKeyboard?.show(); } catch { }
     kbAutoOpened = true;
   } else if (!on && kbAutoOpened && document.activeElement === ta) { ta.blur(); kbAutoOpened = false; }
@@ -232,13 +232,18 @@ function renderHome() {
   setTitle('PC Remote');
   const search = h('input', { class: 'search', placeholder: `🔍 Buscar entre ${remotes.length} controles...`, type: 'search' });
   const body = h('div');
-  view.append(search,
+  const main = h('button', { class: 'main-card', onclick: () => go('trackpad') },
+    h('div', { class: 'main-ic' }, '🖱️⌨️'),
+    h('div', { class: 'main-txt' }, h('b', {}, 'Mouse e teclado'),
+      h('span', {}, 'O controle principal: trackpad, teclado, Ctrl/Alt/Win, microfone e tela cheia')),
+    h('div', { class: 'main-go' }, '›'));
+  view.append(main,
     h('h2', {}, 'Ações rápidas', h('span', { class: 'grow' }), h('button', { onclick: editQuick }, 'editar')),
-    renderQuick(), body);
+    renderQuick(), h('h2', { class: 'more-title' }, 'Outras funções'), search, body);
   const draw = () => {
     const q = search.value.trim().toLowerCase();
     body.innerHTML = '';
-    const list = remotes.filter((r) => !q || (r.name + ' ' + r.cat).toLowerCase().includes(q));
+    const list = remotes.filter((r) => (q || r.id !== 'trackpad') && (!q || (r.name + ' ' + r.cat).toLowerCase().includes(q)));
     const groups = {};
     if (!q) { const f = list.filter((r) => favs.has(r.id)); if (f.length) groups['★ Favoritos'] = f; }
     for (const r of list) (groups[r.cat] = groups[r.cat] || []).push(r);
@@ -430,14 +435,26 @@ function autoFullscreen() {
 document.addEventListener('touchend', autoFullscreen, { passive: true, capture: true });
 document.addEventListener('pointerup', autoFullscreen, { passive: true, capture: true });
 document.addEventListener('click', autoFullscreen, { passive: true, capture: true });
-matchMedia('(orientation: portrait)').addEventListener('change', (e) => {
-  if (e.matches && autoFull && document.fullscreenElement) { autoFull = false; document.exitFullscreen().catch(() => { }); }
-});
+
 
 // ============================================================ TRACKPAD
 function viewTrackpad() {
   view.className = 'full';
-  const pad = h('div', { id: 'pad' }, h('div', { class: 'hint', html: '1 dedo: mover · toque: clique<br>2 dedos: rolar · toque com 2: botão direito<br>toque duplo e segure: arrastar · 3 dedos: meio' }));
+  const padMsg = h('button', { class: 'pad-msg', onclick: (e) => { e.stopPropagation(); toggleFullscreen(); } });
+  const pad = h('div', { id: 'pad' }, h('div', { class: 'pad-center' }, padMsg,
+    h('div', { class: 'hint', html: '1 dedo: mover · toque: clique<br>2 dedos: rolar · toque com 2: botão direito<br>toque duplo e segure: arrastar · 3 dedos: meio<br>pinça (abrir/fechar 2 dedos): zoom' })));
+  const updMsg = () => {
+    const portrait = matchMedia('(orientation: portrait)').matches, full = !!document.fullscreenElement;
+    const lines = [];
+    if (!full) lines.push('⛶ Toque aqui para tela cheia');
+    if (portrait) lines.push('↻ Dá para usar com o celular deitado');
+    padMsg.innerHTML = lines.join('<br>');
+    padMsg.classList.toggle('hidden', !lines.length);
+    padMsg.disabled = full;
+  };
+  updMsg();
+  const msgEvents = ['fullscreenchange', 'resize', 'orientationchange'];
+  msgEvents.forEach((ev) => (ev === 'fullscreenchange' ? document : window).addEventListener(ev, updMsg));
   const strip = h('div', { id: 'scrollStrip' }, '⇕');
   const mb = (label, b) => {
     const el = h('button', { class: 'btn' }, label);
@@ -489,6 +506,7 @@ function viewTrackpad() {
   const pinch = { mode: null, dd: 0, pan: 0, acc: 0 };
   const endPinch = () => { if (pinch.mode === 'zoom') send({ t: 'ku', k: 'ctrl' }); Object.assign(pinch, { mode: null, dd: 0, pan: 0, acc: 0 }); };
   pad.addEventListener('touchstart', (e) => {
+    if (e.target.closest?.('.pad-msg')) return;   // toque no aviso de tela cheia
     e.preventDefault();
     if (e.touches.length === 1) {
       t0 = Date.now(); moved = 0; maxF = 1;
@@ -499,6 +517,7 @@ function viewTrackpad() {
     last = { x: avgX(e.touches), y: avgY(e.touches), n: e.touches.length };
   }, { passive: false });
   pad.addEventListener('touchmove', (e) => {
+    if (e.target.closest?.('.pad-msg')) return;   // toque no aviso de tela cheia
     e.preventDefault();
     const x = avgX(e.touches), y = avgY(e.touches), n = e.touches.length;
     if (!last || last.n !== n) { last = { x, y, n }; return; }
@@ -524,6 +543,7 @@ function viewTrackpad() {
     last = { x, y, n };
   }, { passive: false });
   pad.addEventListener('touchend', (e) => {
+    if (e.target.closest?.('.pad-msg')) return;   // toque no aviso de tela cheia
     e.preventDefault();
     if (e.touches.length < 2) endPinch();
     if (e.touches.length) { last = { x: avgX(e.touches), y: avgY(e.touches), n: e.touches.length }; return; }
@@ -568,7 +588,7 @@ function viewTrackpad() {
   }, { passive: false });
   const stripEnd = () => setEdge(0);
   strip.addEventListener('touchend', stripEnd); strip.addEventListener('touchcancel', stripEnd);
-  cleanup = () => { setEdge(0); endPinch(); window.removeEventListener('mousemove', mm); if (dragLock) send({ t: 'up', b: 'left' }); if (dragging) send({ t: 'up', b: 'left' }); };
+  cleanup = () => { setEdge(0); endPinch(); msgEvents.forEach((ev) => (ev === 'fullscreenchange' ? document : window).removeEventListener(ev, updMsg)); window.removeEventListener('mousemove', mm); if (dragLock) send({ t: 'up', b: 'left' }); if (dragging) send({ t: 'up', b: 'left' }); };
 }
 
 // ============================================================ TECLADO ESTENDIDO
@@ -631,8 +651,9 @@ function setupKbBar() {
   }, true);
   // 🎤: toque liga/desliga; segurar = fala só enquanto segura
   const micB = $('#kbMic'); let micDownT = 0, micWasOn = false;
+  const noKb = () => { ta.blur(); kbAutoOpened = false; lastPadTouch = 0; kbQuietUntil = Date.now() + 2500; };
   micB.addEventListener('pointerdown', async (e) => {
-    e.preventDefault(); micDownT = Date.now(); micWasOn = mic.on || mic.starting;
+    e.preventDefault(); noKb(); micDownT = Date.now(); micWasOn = mic.on || mic.starting;
     if (micWasOn) return;
     if (mic.cable !== true && (await micCheckCable()) !== true) { micDownT = -1; offerMicSetup(); return; }
     micStart();
@@ -644,7 +665,8 @@ function setupKbBar() {
   });
   micB.addEventListener('contextmenu', (e) => e.preventDefault());
   mic.listeners.add((lvl) => { if (lvl !== true) micB.classList.toggle('on', mic.on || mic.starting); });
-  $('#kbWin').onclick = () => { buzz(); pressWithMods('win'); };
+  $('#kbWin').addEventListener('pointerdown', (e) => { e.preventDefault(); noKb(); });
+  $('#kbWin').onclick = () => { noKb(); buzz(); pressWithMods('win'); };
 }
 let kbDock = false;   // faixa de digitar fixa (trackpad)
 function toggleKb(show, focus = true) {
@@ -667,6 +689,42 @@ function fitKbBar() {
   view.style.paddingBottom = bar.classList.contains('hidden') ? '' : bar.offsetHeight + 'px';
 }
 new ResizeObserver(fitKbBar).observe($('#kbBar'));
+
+// ============================================================ ATUALIZAR O PROGRAMA DO PC
+function pcUpdateBox() {
+  const msg = h('p', { class: 'note' }, 'Verificando...');
+  const btn = h('button', { class: 'secondary', disabled: true }, '🔄 Buscar atualização do PC');
+  const box = h('div', { class: 'stack' }, msg, btn);
+  const check = async () => {
+    btn.disabled = true; msg.textContent = 'Buscando atualização...';
+    let r;
+    try { r = await api('/api/update'); }
+    catch {
+      msg.innerHTML = 'O programa do PC é de uma versão antiga, sem atualização automática. Só desta vez: no PC, clique no ícone do PC Remote perto do relógio → <b>Sair</b>, baixe o <b>PCRemote.exe</b> novo e abra. Depois disso as atualizações são por aqui.';
+      btn.textContent = '🖥 Abrir a página de download no PC'; btn.disabled = false;
+      btn.onclick = () => act('url:' + (window.PCR_PAGES_URL || 'https://heitorcab21.github.io/pc-remote/'));
+      return;
+    }
+    msg.textContent = `Versão no PC: ${r.version}. ${r.msg || ''}`;
+    btn.disabled = false;
+    if (r.available) {
+      btn.className = 'primary'; btn.textContent = `⬇ Atualizar o PC para ${r.latest}`;
+      btn.onclick = async () => {
+        btn.disabled = true; msg.textContent = 'Baixando e instalando no PC... (o PC Remote reinicia sozinho)';
+        try { await api('/api/update', { json: {} }); } catch { }
+        const t0 = Date.now();
+        const wait = async () => {   // espera o PC Remote voltar com a versão nova
+          if (Date.now() - t0 > 120000) { msg.textContent = 'Demorou demais. Confira a janela do PC Remote no PC.'; btn.disabled = false; return; }
+          try { const i = await api('/api/info'); if (i.version === r.latest) { toast('PC atualizado para ' + r.latest); check(); return; } } catch { }
+          setTimeout(wait, 2000);
+        };
+        setTimeout(wait, 4000);
+      };
+    } else { btn.className = 'secondary'; btn.textContent = '🔄 Buscar atualização do PC'; btn.onclick = check; }
+  };
+  check();
+  return box;
+}
 
 // ============================================================ CELULAR COMO MICROFONE DO PC
 // Áudio do microfone → PCM 16 bits → WebSocket /mic → o PC toca num cabo de áudio virtual
@@ -766,65 +824,109 @@ function viewMic() {
   const btn = h('button', { class: 'mic' }, '🎤');
   const state = h('div', { class: 'heard' }, '');
   const meter = h('div', { class: 'meter' }, h('div', { class: 'meter-fill' }));
-  const sel = h('select', { onchange: () => { mic.device = sel.value; if (mic.on) { micStop(false); micStart(sel.value); } } });
+  const sel = h('select', { onchange: () => { mic.device = sel.value; if (mic.on) { micStop(false); micStart(sel.value); } draw(); } });
   const pickNote = h('p', { class: 'note' });
-  let installBtn, installMsg;
-  const help = h('div', { class: 'card hidden' },
-    h('b', {}, '⚠️ Falta o microfone virtual no PC'),
-    h('p', { class: 'note', html: 'O Windows precisa de um “cabo de áudio virtual” (grátis, <b>VB-CABLE</b>) para o celular virar microfone. É só uma vez:' }),
-    installBtn = h('button', { onclick: () => install() }, '⬇ Instalar o microfone virtual no PC'),
-    installMsg = h('p', { class: 'note' }, 'O PC baixa do site oficial (vb-audio.com) e o Windows pede para você clicar em Sim na tela do PC.'),
-    h('button', { class: 'secondary', onclick: () => refresh() }, '🔄 Verificar de novo'));
+  const st = { pc: null, cable: null, perm: null, install: null, pick: 'CABLE Output (VB-Audio Virtual Cable)' };
+  const pageUrl = window.PCR_PAGES_URL || 'https://heitorcab21.github.io/pc-remote/';
+
+  // ---------- passo a passo (sempre visível; cada passo mostra ✅ quando estiver ok)
+  const steps = h('div', { class: 'card mic-setup' });
+  const step = (ok, title, ...body) => h('div', { class: 'mstep' + (ok === true ? ' ok' : '') },
+    h('div', { class: 'mstep-ic' }, ok === true ? '✅' : ok === 'wait' ? '⏳' : '❌'),
+    h('div', { class: 'mstep-body' }, h('b', {}, title), ...body));
+  const note = (html) => h('p', { class: 'note', html });
+  const b = (txt, fn, cls = 'primary') => h('button', { class: cls, onclick: fn }, txt);
+  function renderSteps() {
+    const busy = ['download', 'confirm', 'installing'].includes(st.install?.state);
+    steps.innerHTML = '';
+    steps.append(h('h3', {}, 'Configurar (uma vez só)'),
+      step(st.pc, '1. Programa do PC atualizado',
+        st.pc === true ? note('Versão nova do PC Remote rodando no PC.') : h('div', {},
+          note('O PC está com uma versão antiga do PC Remote, que ainda não tem o microfone. No PC: clique no ícone do PC Remote perto do relógio → <b>Sair</b>, baixe o <b>PCRemote.exe</b> novo e abra.'),
+          b('🖥 Abrir a página de download no PC', () => act('url:' + pageUrl)))),
+      step(st.cable === true ? true : busy ? 'wait' : false, '2. Microfone virtual no PC (VB-CABLE)',
+        st.cable === true ? note('Instalado: ' + (sel.value || 'VB-CABLE') + '.') : h('div', {},
+          note('É um “cabo de áudio virtual” grátis. O celular manda o som para ele, e os programas do PC enxergam como um microfone.'),
+          st.pc === true ? b(busy ? '⏳ Instalando...' : '⬇ Instalar no PC agora', () => install()) : null,
+          note(st.install?.msg ? '<b>' + st.install.msg + '</b>' : 'O PC baixa do site oficial (vb-audio.com) e o Windows pede para clicar em <b>Sim</b> na tela do PC. Pode pedir para reiniciar.'),
+          st.pc === true ? null : note('Ou instale à mão no PC: baixe em <b>vb-audio.com/Cable</b>, extraia, botão direito em <b>VBCABLE_Setup_x64.exe</b> → Executar como administrador → <b>Install Driver</b>.'))),
+      step(st.perm, '3. Permitir o microfone do celular',
+        st.perm === true ? note('Permitido.') : h('div', {},
+          window.isSecureContext ? b('🎙 Permitir agora', () => askPerm())
+            : note('Abra pelo <b>app instalável</b> (QR “App instalável”): no modo direto pelo navegador o celular não libera o microfone.'))),
+      step(null, '4. Escolher o microfone no PC',
+        note(`No programa (Claude, Discord, Meet, jogo...) escolha <b>${st.pick}</b>. Para valer em todos os programas: Configurações do Windows → Sistema → Som → Entrada → <b>${st.pick}</b>.`),
+        b('🔊 Abrir as configurações de som no PC', () => act('url:ms-settings:sound'), 'secondary')),
+      b('🔄 Verificar de novo', () => refresh(), 'secondary'));
+    steps.querySelector('.mstep:last-of-type .mstep-ic').textContent = '👉';
+  }
+  async function askPerm() {
+    try { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach((t) => t.stop()); st.perm = true; }
+    catch { st.perm = false; toast('Permissão negada. Libere o microfone nas permissões do app/Chrome.', true); }
+    renderSteps(); draw();
+  }
   async function install() {
-    try { await api('/api/mic/install', { json: {} }); } catch { toast('Atualize o programa do PC (.exe) para instalar por aqui', true); return; }
-    installBtn.disabled = true;
+    try { await api('/api/mic/install', { json: {} }); } catch { st.pc = false; renderSteps(); return; }
     const poll = async () => {
       if (current !== 'mic') return;
       const r = await api('/api/mic').catch(() => null);
       if (!r) return setTimeout(poll, 1500);
-      installMsg.textContent = r.install?.msg || '';
-      if (r.devices.length) { mic.cable = true; $('#kbMic').classList.remove('warn'); toast('Microfone virtual pronto!'); refresh(); return; }
+      st.install = r.install;
+      if (r.devices.length) { toast('Microfone virtual pronto!'); refresh(); return; }
+      renderSteps();
       if (['download', 'confirm', 'installing'].includes(r.install?.state)) setTimeout(poll, 1200);
-      else installBtn.disabled = false;
     };
-    poll();
+    st.install = { state: 'download', msg: 'Começando...' }; renderSteps(); poll();
   }
+
   const fill = $('.meter-fill', meter);
+  const ready = () => st.pc === true && st.cable === true;
   const draw = (levelOnly) => {
     fill.style.width = Math.min(100, Math.round(mic.level * 140)) + '%';
     if (levelOnly === true) return;
     btn.classList.toggle('listening', mic.on);
+    btn.classList.toggle('off', !ready());
     btn.textContent = mic.starting ? '⏳' : '🎤';
-    state.textContent = mic.on ? 'Microfone ligado: fale normalmente' : mic.starting ? 'Ligando...' : 'Toque para ligar o microfone';
-    pickNote.innerHTML = mic.on || sel.value
-      ? `No programa do PC (Claude, Discord, Meet, jogo...), escolha o microfone <b>${(mic.on ? mic.pick : sel.selectedOptions[0]?.dataset.pick) || ''}</b>.`
-      : '';
+    state.textContent = mic.on ? 'Microfone ligado: fale normalmente' : mic.starting ? 'Ligando...'
+      : ready() ? 'Toque para ligar o microfone' : 'Termine a configuração abaixo para usar';
+    const pick = mic.on ? mic.pick : sel.selectedOptions[0]?.dataset.pick;
+    if (pick) st.pick = pick;
+    pickNote.innerHTML = ready() ? `No programa do PC escolha o microfone <b>${st.pick}</b>.` : '';
+    steps.classList.toggle('done', ready() && st.perm === true);
   };
-  btn.onclick = () => (mic.on || mic.starting) ? micStop() : micStart(sel.value);
+  btn.onclick = () => {
+    if (mic.on || mic.starting) return micStop();
+    if (!ready()) { steps.scrollIntoView({ behavior: 'smooth' }); toast('Falta configurar: veja os passos abaixo', true); return; }
+    micStart(sel.value);
+  };
   async function refresh() {
     try {
       const r = await api('/api/mic');
+      st.pc = 'install' in r;                       // versão do PC que instala o cabo pelo app
+      st.install = r.install || null;
       sel.innerHTML = '';
       r.devices.forEach((d) => { const o = h('option', { value: d.name }, d.name); o.dataset.pick = d.pick; sel.append(o); });
       if (mic.device && r.devices.some((d) => d.name === mic.device)) sel.value = mic.device;
-      help.classList.toggle('hidden', r.devices.length > 0);
-      mic.cable = r.devices.length > 0; $('#kbMic').classList.toggle('warn', !mic.cable);
-      btn.disabled = !r.devices.length;
-      sel.parentElement.classList.toggle('hidden', !r.devices.length);
-    } catch { toast('Atualize o programa do PC para usar o microfone', true); }
-    draw();
+      st.cable = r.devices.length > 0;
+      if (!st.pc && st.cable) st.pc = true;         // versão antiga mas com cabo: já funciona
+    } catch { st.pc = false; st.cable = null; }
+    mic.cable = st.pc === false ? null : st.cable; $('#kbMic').classList.toggle('warn', mic.cable !== true);
+    sel.parentElement.classList.toggle('hidden', !st.cable);
+    try { const p = await navigator.permissions?.query({ name: 'microphone' }); st.perm = p ? p.state === 'granted' : null; } catch { st.perm = null; }
+    renderSteps(); draw();
   }
   const check = (label, key) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings[key] || null,
     onchange: (e) => { settings[key] = e.target.checked; saveSettings(); if (mic.on) { micStop(false); micStart(sel.value); } } }), label);
   const gainVal = h('b', {}, settings.micGain + 'x');
   const gain = h('input', { type: 'range', class: 'slider', min: 0.5, max: 4, step: 0.1, value: settings.micGain,
     oninput: () => { settings.micGain = +gain.value; gainVal.textContent = gain.value + 'x'; saveSettings(); } });
-  view.append(btn, state, meter, pickNote, help,
+  view.append(btn, state, meter, pickNote, steps,
     h('div', { class: 'stack' },
       h('label', { class: 'field' }, h('span', {}, 'Microfone virtual do PC'), sel),
       h('label', { class: 'field' }, h('span', {}, 'Volume: ', gainVal), gain),
       check('Cancelamento de eco', 'micEcho'), check('Redução de ruído', 'micNoise'),
-      h('p', { class: 'note' }, 'Continua ligado se você trocar de controle (ícone 🎤 no topo). Deixe o app aberto: a tela fica acesa enquanto o microfone está ligado.')));
+      h('p', { class: 'note' }, 'Atalho: o 🎤 ao lado da caixa de digitar no Mouse (toque liga/desliga, segure para falar). Continua ligado se você trocar de controle. Deixe o app aberto: a tela fica acesa enquanto o microfone está ligado.')));
+  renderSteps();
   mic.listeners.add(draw);
   refresh();
   cleanup = () => mic.listeners.delete(draw);
@@ -1184,6 +1286,7 @@ function renderSettings() {
       HOSTED ? null : h('button', { class: 'secondary', onclick: () => location.href = `${info.pages_url || 'https://heitorcab21.github.io/pc-remote/'}#s=${encodeURIComponent(`https://${serverHost()}:${info.https_port}`)}&t=${TOKEN}` }, '📲 Abrir a versão instalável (GitHub)'),
       HOSTED ? h('button', { class: 'secondary', onclick: scanQR }, '📷 Escanear QR code de outro PC') : null,
       h('button', { class: 'secondary', onclick: () => go('setup') }, HOSTED ? '🔁 Trocar de PC / baixar o programa do PC' : '⬇ Baixar o programa do PC (.exe)')),
+    h('h2', {}, 'Programa do PC'), pcUpdateBox(),
     h('h2', {}, 'Sobre'), h('p', { class: 'note' }, `PC Remote versão ${window.PCR_VERSION || 'local'} · ${remotes.length} controles · conectado a ${serverHost()}. Sem anúncios, sem assinatura.`),
     h('button', { class: 'secondary', style: 'width:100%', onclick: updateApp }, '🔄 Atualizar o app (buscar versão nova)'));
 }
