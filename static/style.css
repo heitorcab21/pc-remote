@@ -332,3 +332,10 @@ label.check input { width: 22px; height: 22px; accent-color: var(--accent); }
 }
 
 .pad-msg.icon-only { padding: 8px 10px; line-height: 0; border-radius: 14px; opacity: .85; }
+
+/* faixa de digitar: a caixa ocupa só o que sobra, 🎤 Alt+Tab e Windows nunca quebram de linha */
+#kbBar .kb-box { flex: 1 1 0; min-width: 0; }
+#kbBar .kb-side { min-width: 44px; padding: 0 8px; }
+#kbBar .kb-hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+@media (max-width: 380px) { #kbBar .kb-side { min-width: 42px; padding: 0 6px; } }
+.mouse-cluster .btn { white-space: nowrap; padding-left: 2px; padding-right: 2px; }
