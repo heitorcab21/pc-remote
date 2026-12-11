@@ -1059,6 +1059,7 @@ function renderSetup() {
 
 async function init() {
   setupKbBar();
+  setupPullToRefresh();
   if (HOSTED && !SERVER) {
     $('#back').style.visibility = 'hidden';
     ['#status', '#kbBtn', '#settingsBtn'].forEach((s) => $(s).style.visibility = 'hidden');
@@ -1078,7 +1079,37 @@ async function init() {
 async function updateApp() {
   toast('Buscando versão nova...');
   try { const r = await navigator.serviceWorker?.getRegistration(); if (r) await r.update(); } catch { }
-  location.replace(appBase() + '?atualizar=' + Date.now());
+  const keep = current && !['home', 'setup', 'settings'].includes(current) ? '#' + current : '';
+  location.replace(appBase() + '?atualizar=' + Date.now() + keep);
+}
+// puxar a tela para baixo (no topo) = atualizar o app. O navegador não faz isso no app instalado,
+// e fica desligado nas telas de mouse/espelhamento para não atrapalhar.
+function setupPullToRefresh() {
+  const ind = h('div', { id: 'ptr' }, '↓');
+  document.body.append(ind);
+  const LIMIT = 90;
+  let y0 = null, dy = 0;
+  const reset = () => { ind.className = ''; ind.style.transform = ''; y0 = null; dy = 0; };
+  view.addEventListener('touchstart', (e) => {
+    const blocked = view.classList.contains('full') || view.scrollTop > 0 || e.touches.length !== 1 ||
+      !$('#sheet').classList.contains('hidden') || document.querySelector('.scanner') || e.target.closest('textarea, input[type=range]');
+    y0 = blocked ? null : e.touches[0].clientY; dy = 0;
+  }, { passive: true });
+  view.addEventListener('touchmove', (e) => {
+    if (y0 == null) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy <= 0 || view.scrollTop > 0) { ind.className = ''; ind.style.transform = ''; return; }
+    const d = Math.min(dy, 150);
+    ind.className = 'show' + (d >= LIMIT ? ' ready' : '');
+    ind.textContent = d >= LIMIT ? '⟳' : '↓';
+    ind.style.transform = `translate(-50%, ${d * 0.55}px) rotate(${d * 2}deg)`;
+  }, { passive: true });
+  view.addEventListener('touchend', () => {
+    if (y0 == null) return;
+    if (dy >= LIMIT) { ind.className = 'show ready spin'; ind.style.transform = 'translate(-50%, 50px)'; buzz(20); updateApp(); y0 = null; }
+    else reset();
+  });
+  view.addEventListener('touchcancel', reset);
 }
 function registerSW() { if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => { }); }
 init();
