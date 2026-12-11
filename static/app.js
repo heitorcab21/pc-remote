@@ -874,7 +874,8 @@ function renderSettings() {
       HOSTED ? null : h('button', { class: 'secondary', onclick: () => location.href = `${info.pages_url || 'https://heitorcab21.github.io/pc-remote/'}#s=${encodeURIComponent(`https://${serverHost()}:${info.https_port}`)}&t=${TOKEN}` }, '📲 Abrir a versão instalável (GitHub)'),
       HOSTED ? h('button', { class: 'secondary', onclick: scanQR }, '📷 Escanear QR code de outro PC') : null,
       h('button', { class: 'secondary', onclick: () => go('setup') }, HOSTED ? '🔁 Trocar de PC / baixar o programa do PC' : '⬇ Baixar o programa do PC (.exe)')),
-    h('h2', {}, 'Sobre'), h('p', { class: 'note' }, `PC Remote · ${remotes.length} controles · conectado a ${serverHost()}. Sem anúncios, sem assinatura.`));
+    h('h2', {}, 'Sobre'), h('p', { class: 'note' }, `PC Remote versão ${window.PCR_VERSION || 'local'} · ${remotes.length} controles · conectado a ${serverHost()}. Sem anúncios, sem assinatura.`),
+    h('button', { class: 'secondary', style: 'width:100%', onclick: updateApp }, '🔄 Atualizar o app (buscar versão nova)'));
 }
 let deferredInstall = null;
 const installBtn = h('button', { class: 'primary hidden', onclick: async () => { if (!deferredInstall) return; deferredInstall.prompt(); deferredInstall = null; installBtn.classList.add('hidden'); } }, '📲 Instalar como app');
@@ -1073,6 +1074,11 @@ async function init() {
   history.replaceState({ id: 'home' }, '', location.pathname);
   if (start !== 'home' && findRemote(start)) { go(start); } else go('home', false);
   registerSW();
+}
+async function updateApp() {
+  toast('Buscando versão nova...');
+  try { const r = await navigator.serviceWorker?.getRegistration(); if (r) await r.update(); } catch { }
+  location.replace(appBase() + '?atualizar=' + Date.now());
 }
 function registerSW() { if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => { }); }
 init();
