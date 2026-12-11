@@ -945,6 +945,8 @@ async function scanQR() {
   }
   if (!detector) return toast('Este navegador não lê QR code. Use a câmera do celular ou digite o IP e o código.', true);
   let stream = null, track = null, stopped = false, torch = false;
+  // zoom: usa o zoom óptico/nativo da câmera quando existe; senão, zoom digital (recorta o centro da imagem)
+  let zoom = 1, zMin = 1, zMax = 5, zStep = 0.1, nativeZoom = false, applyT = 0;
   const video = h('video', { autoplay: true, playsinline: true, muted: true });
   const msg = h('p', {}, 'Aponte a câmera para o QR code que aparece no PC');
   const close = () => { stopped = true; if (stream) stream.getTracks().forEach((t) => t.stop()); overlay.remove(); };
@@ -952,24 +954,63 @@ async function scanQR() {
     torch = !torch; try { await track.applyConstraints({ advanced: [{ torch }] }); } catch { }
     torchBtn.classList.toggle('on', torch);
   } }, '🔦 Lanterna');
+  const zLabel = h('b', { class: 'zoom-val' }, '1.0x');
+  const zSlider = h('input', { type: 'range', class: 'slider', min: 1, max: 5, step: 0.1, value: 1 });
+  const setZoom = (z) => {
+    zoom = Math.max(zMin, Math.min(zMax, Math.round(z / zStep) * zStep));
+    zSlider.value = zoom; zLabel.textContent = zoom.toFixed(1) + 'x';
+    if (nativeZoom) {
+      clearTimeout(applyT);
+      applyT = setTimeout(() => track.applyConstraints({ advanced: [{ zoom }] }).catch(() => { }), 40);
+    } else video.style.transform = `scale(${zoom})`;
+  };
+  zSlider.oninput = () => setZoom(+zSlider.value);
+  const zBtn = (z) => h('button', { class: 'secondary zbtn', onclick: () => setZoom(z) }, z + 'x');
   const overlay = h('div', { class: 'scanner' }, video, h('div', { class: 'scan-frame' }),
-    h('div', { class: 'scan-ui' }, msg, h('div', { class: 'row' }, torchBtn, h('button', { class: 'danger', onclick: close }, '✕ Cancelar'))));
+    h('div', { class: 'scan-ui' }, msg,
+      h('div', { class: 'zoom-row' }, h('span', {}, '🔍'), zSlider, zLabel),
+      h('div', { class: 'row' }, zBtn(1), zBtn(2), zBtn(3), torchBtn),
+      h('button', { class: 'danger', onclick: close }, '✕ Cancelar')));
+  // pinça com dois dedos para dar zoom
+  let pinch = null;
+  const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  overlay.addEventListener('touchstart', (e) => { if (e.touches.length === 2) pinch = { d: dist(e.touches), z: zoom }; }, { passive: true });
+  overlay.addEventListener('touchmove', (e) => { if (pinch && e.touches.length === 2) { e.preventDefault(); setZoom(pinch.z * dist(e.touches) / pinch.d); } }, { passive: false });
+  overlay.addEventListener('touchend', (e) => { if (e.touches.length < 2) pinch = null; });
   document.body.append(overlay);
+  const constraints = { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } };
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false });
+    try { stream = await navigator.mediaDevices.getUserMedia({ video: { ...constraints, zoom: true }, audio: false }); }
+    catch (e) { if (e && e.name === 'NotAllowedError') throw e; stream = await navigator.mediaDevices.getUserMedia({ video: constraints, audio: false }); }
   } catch (e) {
     close();
     return toast(e && e.name === 'NotAllowedError' ? 'Permita o acesso à câmera para escanear o QR code' : 'Não foi possível abrir a câmera', true);
   }
   if (stopped) { stream.getTracks().forEach((t) => t.stop()); return; }
   video.srcObject = stream; track = stream.getVideoTracks()[0];
-  try { if (track.getCapabilities && track.getCapabilities().torch) torchBtn.classList.remove('hidden'); } catch { }
+  try {
+    const caps = track.getCapabilities ? track.getCapabilities() : {};
+    if (caps.torch) torchBtn.classList.remove('hidden');
+    if (caps.zoom && caps.zoom.max > caps.zoom.min) {
+      nativeZoom = true; zMin = caps.zoom.min; zMax = Math.min(caps.zoom.max, 10); zStep = caps.zoom.step || 0.1;
+      const cur = (track.getSettings && track.getSettings().zoom) || zMin;
+      zSlider.min = zMin; zSlider.max = zMax; zSlider.step = zStep; setZoom(cur);
+    }
+  } catch { }
   await video.play().catch(() => { });
+  const canvas = document.createElement('canvas'), g = canvas.getContext('2d', { willReadFrequently: true });
+  const frame = () => { // com zoom digital, entrega ao leitor só o centro ampliado da imagem
+    if (nativeZoom || zoom <= 1.01) return video;
+    const vw = video.videoWidth, vh = video.videoHeight, sw = vw / zoom, sh = vh / zoom;
+    canvas.width = Math.round(sw); canvas.height = Math.round(sh);
+    g.drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  };
   const loop = async () => {
     if (stopped) return;
     try {
       if (video.readyState >= 2) {
-        for (const c of await detector.detect(video)) {
+        for (const c of await detector.detect(frame())) {
           const p = parsePairing(c.rawValue);
           if (p) { buzz([30, 40, 30]); close(); return onPaired(p, c.rawValue); }
           msg.textContent = '⚠️ Esse QR code não é do PC Remote';
