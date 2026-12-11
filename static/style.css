@@ -339,3 +339,18 @@ label.check input { width: 22px; height: 22px; accent-color: var(--accent); }
 #kbBar .kb-hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 @media (max-width: 380px) { #kbBar .kb-side { min-width: 42px; padding: 0 6px; } }
 .mouse-cluster .btn { white-space: nowrap; padding-left: 2px; padding-right: 2px; }
+
+/* aviso de girar: só informativo, não pega toque */
+.pad-msg.icon-only { pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 4px;
+  background: transparent; border: 0; box-shadow: none; padding: 0; line-height: 1.1; opacity: .55; }
+.pad-msg.icon-only.hidden { display: none; }
+.pad-msg.icon-only span { font-size: 12px; font-weight: 600; }
+.pad-center { pointer-events: none; }
+/* "Sair da tela cheia" na mesma cor do "Tela cheia" */
+.tool.fs-tool.fs-on { background: #4fc3f7; color: #00243a; border-color: #81d4fa; }
+
+/* botão 📋 ao lado da área de trabalho; em pé os dois ficam empilhados no canto */
+.pad-quick .q-clip { display: inline-flex; align-items: center; justify-content: center; }
+@media not ((orientation: landscape) and (max-height: 560px)) {
+  .pad-quick { flex-direction: column-reverse; align-items: flex-start; }
+}

@@ -388,6 +388,31 @@ function renderRemote(r) {
 }
 
 // ============================================================ sheet
+// copiar e colar entre o celular e o PC, direto da tela Mouse e teclado
+async function phoneClipText() {
+  try { if (navigator.clipboard?.readText) return await navigator.clipboard.readText(); } catch { }
+  return null;   // sem permissão ou sem conexão segura: usa a tela completa
+}
+function clipSheet() {
+  const toPc = async (paste) => {
+    const t = await phoneClipText();
+    if (t === null) { toast('Cole o texto na caixa e toque em enviar'); return go('clipboard'); }
+    if (!t) return toast('Nada copiado no celular', true);
+    try {
+      await api('/api/clipboard', { json: { text: t } });
+      if (paste) { keyPress('ctrl+v'); toast('Colado no PC'); } else toast('Copiado no PC: é só dar Ctrl+V');
+    } catch (e) { toast(e.message, true); }
+  };
+  openSheet('📋 Área de transferência', [
+    ['⬇ Trazer o que copiei no PC para o celular', async () => {
+      try { const t = (await api('/api/clipboard')).text; if (!t) return toast('Nada copiado no PC', true); await copyText(t); }
+      catch (e) { toast(e.message, true); }
+    }],
+    ['⬆ Mandar o que copiei no celular para o PC', () => toPc(false)],
+    ['📋 Mandar e já colar no PC (Ctrl+V)', () => toPc(true)],
+    ['✏️ Abrir a tela completa (ver e editar o texto)', () => go('clipboard')],
+  ]);
+}
 function openSheet(title, options, extra) {
   const sh = $('#sheet'), body = $('.sheet-body', sh);
   body.innerHTML = ''; body.append(h('h3', {}, title));
@@ -462,17 +487,17 @@ document.addEventListener('click', autoFullscreen, { passive: true, capture: tru
 // ============================================================ TRACKPAD
 function viewTrackpad() {
   view.className = 'full';
-  const padMsg = h('button', { class: 'pad-msg', onclick: (e) => { e.stopPropagation(); toggleFullscreen(); } });
+  // só um aviso: não é tocável, o toque passa direto para o trackpad
+  const padMsg = h('div', { class: 'pad-msg' });
   const pad = h('div', { id: 'pad' }, h('div', { class: 'pad-center' }, padMsg,
     h('div', { class: 'hint', html: '1 dedo: mover · toque: clique · 2 toques: clique duplo<br>2 dedos: rolar · toque com 2: botão direito<br>toque duplo e segure: arrastar · 3 dedos: meio<br>pinça (abrir/fechar 2 dedos): zoom' })));
   const updMsg = () => {
     const portrait = matchMedia('(orientation: portrait)').matches, full = !!document.fullscreenElement;
     // no centro só o lembrete de que dá para deitar o celular; a tela cheia fica no botão da lateral
-    padMsg.innerHTML = '<svg viewBox="0 0 24 24" width="34" height="34" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5"/></svg>';
+    padMsg.innerHTML = '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5"/></svg><span>Virar na horizontal</span>';
     padMsg.title = 'Dá para girar o celular e usar deitado'; padMsg.setAttribute('aria-label', padMsg.title);
     padMsg.classList.add('icon-only');
     padMsg.classList.toggle('hidden', !portrait);
-    padMsg.disabled = true;
     fsBtn.classList.toggle('fs-on', full);
     fsBtn.innerHTML = full ? '<small>Sair da tela cheia</small>' : '⛶<small>Tela cheia</small>';
     fsBtn.title = full ? 'Sair da tela cheia' : 'Tela cheia';
@@ -525,6 +550,8 @@ function viewTrackpad() {
       fsBtn,
       tool(svgI(GEAR, 24), 'Configurações', () => go('settings'), 'gear-tool')),
     h('div', { class: 'pad-quick' },
+      h('button', { class: 'tool q-clip', title: 'Área de transferência (copiar e colar entre celular e PC)', onclick: () => clipSheet() },
+        svgI('<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M9 4h6v3H9zM9 5.5H6v15h12v-15h-3"/><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M9 11h6M9 15h4"/>', 20)),
       h('button', { class: 'tool q-desk', title: 'Mostrar a área de trabalho (Win+D)', onclick: () => { buzz(); send({ t: 'key', k: 'win+d' }); } },
         h('span', { html: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M3 4h18v12H3zM5 6v8h14V6zM8 18h8v2H8z"/></svg>' }), h('small', {}, 'Área de trab.'))),
     h('div', { class: 'mouse-cluster' }, mb('Esq.', 'left'), mb('Meio', 'middle'), mb('Dir.', 'right'))));
@@ -554,8 +581,7 @@ function viewTrackpad() {
   const pinch = { mode: null, dd: 0, pan: 0, acc: 0 };
   const endPinch = () => { if (pinch.mode === 'zoom') send({ t: 'ku', k: 'ctrl' }); Object.assign(pinch, { mode: null, dd: 0, pan: 0, acc: 0 }); };
   pad.addEventListener('touchstart', (e) => {
-    if (e.target.closest?.('.pad-msg')) return;   // toque no aviso de tela cheia
-    e.preventDefault();
+        e.preventDefault();
     if (e.touches.length === 1) {
       t0 = Date.now(); moved = 0; maxF = 1;
       if (tapTimer) { clearTimeout(tapTimer); tapTimer = null; dragCand = true; } else dragCand = false;
@@ -565,8 +591,7 @@ function viewTrackpad() {
     last = { x: avgX(e.touches), y: avgY(e.touches), n: e.touches.length };
   }, { passive: false });
   pad.addEventListener('touchmove', (e) => {
-    if (e.target.closest?.('.pad-msg')) return;   // toque no aviso de tela cheia
-    e.preventDefault();
+        e.preventDefault();
     const x = avgX(e.touches), y = avgY(e.touches), n = e.touches.length;
     if (!last || last.n !== n) { last = { x, y, n }; return; }
     const dx = x - last.x, dy = y - last.y;
@@ -591,8 +616,7 @@ function viewTrackpad() {
     last = { x, y, n };
   }, { passive: false });
   pad.addEventListener('touchend', (e) => {
-    if (e.target.closest?.('.pad-msg')) return;   // toque no aviso de tela cheia
-    e.preventDefault();
+        e.preventDefault();
     if (e.touches.length < 2) endPinch();
     if (e.touches.length) { last = { x: avgX(e.touches), y: avgY(e.touches), n: e.touches.length }; return; }
     const quickTap = Date.now() - t0 < 250 && moved < 12;
