@@ -377,4 +377,17 @@ label.check input { width: 22px; height: 22px; accent-color: var(--accent); }
 
 /* bolinha vermelha de "gravando" ao lado do projetor; engrenagem acinzentada */
 .tool.print-tool { position: relative; }
-.tool.gear-tool { color: #9aa3ad; }
+.tool.gear-tool { color: #c2c9d1; }
+
+/* todos os botões da coluna do mesmo tamanho (Menu e Tela cheia inclusive) */
+.tool.fs-tool small { font-size: 8.5px; line-height: 1.05; }
+.tool.fs-tool { font-size: 15px; gap: 1px; padding: 2px 1px; }
+.tool.menu-tool small { font-size: 9.5px; }
+@media (orientation: landscape) and (max-height: 560px) {
+  .pad-tools .tool, .pad-tools .tool.fs-tool, .pad-tools .tool.fs-tool.fs-on, .pad-tools .tool.menu-tool {
+    width: 48px; flex: 0 0 calc((100% - 30px) / 7); min-height: 0; max-height: none; height: auto; overflow: hidden; }
+}
+@media not ((orientation: landscape) and (max-height: 560px)) {
+  .pad-tools .tool, .pad-tools .tool.fs-tool, .pad-tools .tool.fs-tool.fs-on {
+    width: 44px; height: 44px; min-height: 0; flex: 0 1 44px; min-width: 36px; }
+}
