@@ -229,6 +229,7 @@ function go(id, push = true) {
   $('#back').style.display = id === 'home' ? 'none' : '';   // na tela inicial não ocupa espaço (sobra para o título)
   setTimeout(updFsExit, 0);
   $('#qrBtn').classList.toggle('hidden', !(id === 'home' && HOSTED));
+  document.body.classList.toggle('at-home', id === 'home');
   if (push) history.pushState({ id }, '', '#' + id);
   if (id === 'home') return renderHome();
   if (id === 'settings') return renderSettings();

@@ -419,3 +419,12 @@ body.fullview #status { margin-left: auto; margin-right: 6px; }
 @media not ((orientation: landscape) and (max-height: 560px)) {
   #kbBar { padding-left: calc(var(--kb-pad, 6px) + 4px); padding-right: calc(var(--kb-pad, 6px) + 4px); }
 }
+
+/* topo: bolinha de conexão sempre por último, perto da borda direita; engrenagem logo antes dela */
+#bar #status { order: 20; margin-left: 4px; margin-right: 10px; }
+#bar #settingsBtn { order: 19; }
+body.at-home #kbBtn { display: none; }
+/* botão "Conectar PC" em destaque na tela inicial */
+#qrBtn { display: inline-flex; align-items: center; gap: 7px; background: #1e6fd9; color: #fff; border: 1px solid #4a8fe8;
+  border-radius: 12px; padding: 7px 12px 7px 10px; font-weight: 700; font-size: 14px; white-space: nowrap; cursor: pointer; flex: 0 0 auto; margin-right: 2px; }
+#qrBtn.hidden { display: none; }
