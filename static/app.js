@@ -555,7 +555,7 @@ function viewTrackpad() {
       rep(svgI(SPK + '<path d="M15.5 12h6M18.5 9v6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>'), 'Aumentar volume (segure para repetir)', 'volup'),
       rep(svgI(SPK + '<path d="M15.5 12h6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>'), 'Abaixar volume (segure para repetir)', 'voldown'),
       rep(svgI(SPK + '<path d="M16 9.5l5 5M21 9.5l-5 5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>'), 'Silenciar / tirar do mudo', 'mute', false),
-      tool(svgI(PROJ, 24), 'Print: recortar a tela (Win+Shift+S)', () => { buzz(); send({ t: 'key', k: 'win+shift+s' }); }, 'print-tool'),
+      tool(h('span', { class: 'ic', html: `<svg viewBox="0 0 27.5 24" width="27" height="24" aria-hidden="true">${PROJ}<circle cx="25" cy="14.75" r="1.7" fill="#ff4d4f"/></svg>` }), 'Print: recortar a tela (Win+Shift+S)', () => { buzz(); send({ t: 'key', k: 'win+shift+s' }); }, 'print-tool'),
       tool(svgI(GEAR, 24), 'Configurações', () => go('settings'), 'gear-tool')),
     h('div', { class: 'pad-quick' },
       h('button', { class: 'tool q-clip', title: 'Área de transferência (copiar e colar entre celular e PC)', onclick: () => clipSheet() },
