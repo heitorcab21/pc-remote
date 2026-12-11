@@ -1,0 +1,4 @@
+# dados locais: token secreto, certificado e chave HTTPS, controles e ações salvos
+data/
+__pycache__/
+*.pyc

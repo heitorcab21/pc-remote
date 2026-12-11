@@ -1,0 +1,877 @@
+'use strict';
+// ============================================================ utilidades
+const $ = (s, el = document) => el.querySelector(s);
+function h(tag, attrs = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'style') el.style.cssText = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'html') el.innerHTML = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(c));
+  return el;
+}
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('pcr.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { localStorage.setItem('pcr.' + k, JSON.stringify(v)); },
+};
+const settings = Object.assign({ sens: 1.6, accel: 0.8, scroll: 1.0, natural: false, vibrate: true, tapClick: true,
+  mirrorQ: 'med', mirrorFps: 12 }, store.get('settings', {}));
+const saveSettings = () => store.set('settings', settings);
+const buzz = (ms = 12) => { if (settings.vibrate && navigator.vibrate) navigator.vibrate(ms); };
+const fmtBytes = (b) => b == null ? '' : b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(0) + ' KB' : b < 1073741824 ? (b / 1048576).toFixed(1) + ' MB' : (b / 1073741824).toFixed(2) + ' GB';
+
+// token: vem do QR code (?t=) e fica salvo
+const qs = new URLSearchParams(location.search);
+if (qs.get('t')) store.set('token', qs.get('t'));
+const TOKEN = store.get('token', '');
+
+let toastTimer;
+function toast(msg, err = false) {
+  const t = $('#toast');
+  t.textContent = msg; t.classList.toggle('err', err); t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+async function api(path, opts = {}) {
+  const o = { ...opts, headers: { 'X-Token': TOKEN, ...(opts.headers || {}) } };
+  if (opts.json !== undefined) { o.body = JSON.stringify(opts.json); o.headers['Content-Type'] = 'application/json'; o.method = o.method || 'POST'; }
+  const r = await fetch(path, o);
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+  return d;
+}
+
+// ============================================================ conexão
+let ws, info = { monitors: [], http_port: 8000, https_port: 8443 };
+const queue = [];
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}/ws?t=${encodeURIComponent(TOKEN)}`);
+  ws.onopen = () => { $('#status').classList.add('on'); while (queue.length) ws.send(queue.shift()); };
+  ws.onclose = () => { $('#status').classList.remove('on'); setTimeout(connect, 1200); };
+  ws.onmessage = (e) => onMsg(JSON.parse(e.data));
+}
+function send(o) {
+  const s = JSON.stringify(o);
+  if (ws && ws.readyState === 1) ws.send(s);
+  else if (o.t === 'action' || o.t === 'voice' || o.t === 'text') queue.push(s);
+}
+const voiceListeners = new Set();
+function onMsg(d) {
+  if (d.t === 'hello') { if (current === 'home') setTitle(d.host); }
+  else if (d.t === 'done' && d.msg) toast(d.msg);
+  else if (d.t === 'error') toast(d.msg, true);
+  else if (d.t === 'voice') voiceListeners.forEach((f) => f(d));
+}
+function act(a, confirmMsg) {
+  if (!a) return;
+  if (confirmMsg && !confirm(confirmMsg)) return;
+  buzz();
+  send({ t: 'action', a });
+}
+const keyPress = (k) => { buzz(8); send({ t: 'key', k }); };
+
+// ============================================================ modificadores (Ctrl/Alt/Shift/Win fixos)
+const mods = { ctrl: 0, alt: 0, shift: 0, win: 0 }; // 0=off 1=uma vez 2=travado
+const modButtons = new Set();
+const modLabel = { ctrl: 'Ctrl', alt: 'Alt', shift: 'Shift', win: 'Win' };
+function modBtn(m) {
+  let last = 0;
+  const b = h('button', { class: 'btn sm', onclick: () => {
+    const now = Date.now();
+    mods[m] = mods[m] === 0 ? 1 : (mods[m] === 1 && now - last < 400) ? 2 : 0;
+    last = now; buzz(); refreshMods();
+  } }, modLabel[m]);
+  b.dataset.mod = m; modButtons.add(b); return b;
+}
+function refreshMods() {
+  for (const b of modButtons) {
+    if (!b.isConnected) { modButtons.delete(b); continue; }
+    const v = mods[b.dataset.mod];
+    b.classList.toggle('on', v === 1); b.classList.toggle('lock', v === 2);
+  }
+}
+const activeMods = () => Object.keys(mods).filter((m) => mods[m]);
+function consumeMods() { for (const m in mods) if (mods[m] === 1) mods[m] = 0; refreshMods(); }
+function pressWithMods(key) {
+  const m = activeMods();
+  keyPress([...m, key].join('+'));
+  consumeMods();
+}
+const CHAR_KEY = { ' ': 'space', '.': 'period', ',': 'comma', '-': 'minus', '=': 'equal', '/': 'slash', ';': 'semicolon', "'": 'quote', '[': '[', ']': ']', '\\': 'backslash', '`': 'backquote' };
+
+// digitação ao vivo: diferença entre o texto anterior e o atual vira backspace + texto
+const SENT = '\u200b\u200b';
+function attachLive(ta) {
+  let prev = SENT, composing = false;
+  const reset = () => { ta.value = SENT; prev = SENT; try { ta.setSelectionRange(SENT.length, SENT.length); } catch { } };
+  reset();
+  ta.addEventListener('compositionstart', () => composing = true);
+  ta.addEventListener('compositionend', () => { composing = false; setTimeout(handle, 0); });
+  ta.addEventListener('focus', () => setTimeout(() => { if (!ta.value.startsWith(SENT)) reset(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 0));
+  ta.addEventListener('keydown', (e) => {
+    const special = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Escape: 'esc', Tab: 'tab', Delete: 'delete', Home: 'home', End: 'end' };
+    if (special[e.key]) { e.preventDefault(); pressWithMods(special[e.key]); }
+  });
+  function handle() {
+    const v = ta.value;
+    let i = 0;
+    while (i < prev.length && i < v.length && prev[i] === v[i]) i++;
+    const del = prev.length - i;
+    const ins = v.slice(i).replace(/\u200b/g, '');
+    for (let k = 0; k < del; k++) send({ t: 'key', k: 'backspace' });
+    if (ins) {
+      const m = activeMods();
+      if (m.length && ins.length === 1 && m.some((x) => x !== 'shift')) {
+        const c = ins.toLowerCase();
+        const key = /[a-z0-9]/.test(c) ? c : (CHAR_KEY[c] || null);
+        if (key) { send({ t: 'key', k: [...m, key].join('+') }); consumeMods(); }
+        else send({ t: 'text', s: ins });
+      } else { send({ t: 'text', s: ins }); if (m.length) consumeMods(); }
+    }
+    prev = v;
+    if (!composing && (v.length > 40 || !v.startsWith(SENT) || v.endsWith('\n'))) reset();
+  }
+  ta.addEventListener('input', () => { if (!composing) handle(); });
+  return reset;
+}
+
+// ============================================================ navegação / views
+let current = 'home', cleanup = null, remotes = [], custom = [], quick = null;
+const view = $('#view');
+const setTitle = (t) => $('#title').textContent = t;
+const favs = new Set(store.get('favs', ['trackpad', 'keyboard', 'media', 'mirror']));
+
+function go(id, push = true) {
+  if (cleanup) { try { cleanup(); } catch { } cleanup = null; }
+  current = id;
+  view.className = ''; view.innerHTML = ''; view.scrollTop = 0;
+  $('#back').style.visibility = id === 'home' ? 'hidden' : 'visible';
+  if (push) history.pushState({ id }, '', '#' + id);
+  if (id === 'home') return renderHome();
+  if (id === 'settings') return renderSettings();
+  const r = findRemote(id);
+  if (!r) return go('home', false);
+  setTitle(r.name);
+  if (r.special) return SPECIAL_VIEWS[r.special](r);
+  renderRemote(r);
+}
+window.addEventListener('popstate', (e) => go((e.state && e.state.id) || 'home', false));
+$('#back').onclick = () => history.length > 1 ? history.back() : go('home');
+$('#settingsBtn').onclick = () => go('settings');
+const findRemote = (id) => remotes.find((r) => r.id === id);
+
+function customToRemote(c) {
+  const cols = Math.max(1, Math.min(5, +c.cols || 3));
+  const rows = [];
+  for (let i = 0; i < c.buttons.length; i += cols) rows.push(c.buttons.slice(i, i + cols).map((b) => [b.l, b.a, { c: b.c }]));
+  return { id: c.id, name: c.name, icon: c.icon || '⭐', cat: 'Personalizados', cols, rows, custom: true };
+}
+function rebuildRemotes() { remotes = [...ALL_BUILTIN, ...custom.map(customToRemote)]; }
+
+// ============================================================ home
+function renderHome() {
+  setTitle('PC Remote');
+  const search = h('input', { class: 'search', placeholder: `🔍 Buscar entre ${remotes.length} controles...`, type: 'search' });
+  const body = h('div');
+  view.append(search,
+    h('h2', {}, 'Ações rápidas', h('span', { class: 'grow' }), h('button', { onclick: editQuick }, 'editar')),
+    renderQuick(), body);
+  const draw = () => {
+    const q = search.value.trim().toLowerCase();
+    body.innerHTML = '';
+    const list = remotes.filter((r) => !q || (r.name + ' ' + r.cat).toLowerCase().includes(q));
+    const groups = {};
+    if (!q) { const f = list.filter((r) => favs.has(r.id)); if (f.length) groups['★ Favoritos'] = f; }
+    for (const r of list) (groups[r.cat] = groups[r.cat] || []).push(r);
+    for (const [cat, rs] of Object.entries(groups)) {
+      body.append(h('h2', {}, cat), h('div', { class: 'tiles' }, rs.map(tile)));
+    }
+    if (!list.length) body.append(h('p', { class: 'note' }, 'Nada encontrado.'));
+  };
+  search.oninput = draw; draw();
+}
+function tile(r) {
+  const el = h('div', { class: 'tile' }, favs.has(r.id) ? h('span', { class: 'pin' }, '★') : null,
+    h('div', { class: 'ic' }, r.icon), h('div', { class: 'nm' }, r.name));
+  onTapOrHold(el, () => go(r.id), () => openSheet(r.name, [
+    [favs.has(r.id) ? '☆ Remover dos favoritos' : '★ Fixar nos favoritos', () => {
+      favs.has(r.id) ? favs.delete(r.id) : favs.add(r.id); store.set('favs', [...favs]); go('home', false);
+    }],
+    ['🔗 Copiar link direto para este controle', () => copyText(`${location.origin}/?remote=${r.id}#${r.id}`)],
+    r.custom ? ['✏ Editar', () => { editing = custom.find((c) => c.id === r.id); go('editor'); }] : null,
+  ]));
+  return el;
+}
+function renderQuick() {
+  const box = h('div', { class: 'quick' });
+  for (const q of (quick || [])) {
+    const c = h('button', { class: 'chip' }, q.l.length > 3 ? h('small', {}, q.l) : q.l);
+    onTapOrHold(c, () => act(q.a), () => editQuick());
+    box.append(c);
+  }
+  box.append(h('button', { class: 'chip add', onclick: () => addQuickDialog() }, '+'));
+  return box;
+}
+async function saveQuick() { try { await api('/api/quick', { method: 'PUT', json: quick }); } catch (e) { toast(e.message, true); } }
+function addQuick(l, a) { quick.push({ l, a }); saveQuick(); toast('Adicionado às ações rápidas'); }
+function editQuick() {
+  openSheet('Ações rápidas', [], (body) => {
+    const list = h('div', { class: 'list' });
+    const draw = () => {
+      list.innerHTML = '';
+      quick.forEach((q, i) => list.append(h('div', { class: 'item' },
+        h('div', { class: 'ic' }, q.l.slice(0, 2)), h('div', { class: 'txt' }, h('div', { class: 't1' }, q.l), h('div', { class: 't2' }, typeof q.a === 'string' ? q.a : JSON.stringify(q.a))),
+        h('button', { class: 'mini', onclick: () => { if (i > 0) { [quick[i - 1], quick[i]] = [quick[i], quick[i - 1]]; draw(); saveQuick(); } } }, '↑'),
+        h('button', { class: 'mini', onclick: () => { quick.splice(i, 1); draw(); saveQuick(); } }, '✕'))));
+    };
+    draw();
+    body.append(h('p', { class: 'note' }, 'Dica: segure qualquer botão de qualquer controle para adicioná-lo aqui.'), list,
+      h('button', { class: 'primary', onclick: () => { closeSheet(); addQuickDialog(); } }, '+ Nova ação rápida'),
+      h('button', { class: 'secondary', onclick: () => { quick = DEFAULT_QUICK.slice(); saveQuick(); closeSheet(); go('home', false); } }, 'Restaurar padrão'));
+  });
+}
+function addQuickDialog() {
+  openSheet('Nova ação rápida', [], (body) => {
+    const label = h('input', { placeholder: 'Rótulo (ex.: 🎬 Netflix)' });
+    const ab = actionBuilder('open:https://www.netflix.com');
+    body.append(h('label', { class: 'field' }, 'Rótulo', label), ab.el,
+      h('button', { class: 'primary', onclick: () => { if (!label.value) return toast('Dê um rótulo', true); addQuick(label.value, ab.value()); closeSheet(); go('home', false); } }, 'Adicionar'));
+  });
+}
+
+// ============================================================ toque / segurar
+function onTapOrHold(el, tap, hold, ms = 550) {
+  let timer, held = false, sx, sy;
+  el.addEventListener('pointerdown', (e) => {
+    held = false; sx = e.clientX; sy = e.clientY;
+    timer = setTimeout(() => { held = true; buzz(30); hold && hold(); }, ms);
+  });
+  el.addEventListener('pointermove', (e) => { if (Math.abs(e.clientX - sx) + Math.abs(e.clientY - sy) > 12) clearTimeout(timer); });
+  const end = () => clearTimeout(timer);
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end); el.addEventListener('pointerleave', end);
+  el.addEventListener('click', (e) => { if (held) { e.preventDefault(); return; } tap && tap(e); });
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+
+// ============================================================ remoto genérico
+function makeButton(label, action, o = {}) {
+  if (!label || action === undefined || action === null) return h('div', { class: 'btn spacer' });
+  const b = h('button', { class: `btn ${o.c || ''} ${[...label].length <= 2 ? 'big' : ''}`, style: o.w ? `grid-column: span ${o.w}` : null }, label);
+  const confirmMsg = o.confirm ? `Confirmar: ${label}?` : null;
+  if (o.hold) {
+    let t1, t2;
+    const stop = () => { clearTimeout(t1); clearInterval(t2); };
+    b.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); act(action);
+      t1 = setTimeout(() => { t2 = setInterval(() => send({ t: 'action', a: action }), 90); }, 380);
+    });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => b.addEventListener(ev, stop));
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
+    cleanupFns.push(stop);
+  } else {
+    onTapOrHold(b, () => act(action, confirmMsg), () => buttonMenu(label, action));
+  }
+  return b;
+}
+let cleanupFns = [];
+function buttonMenu(label, action) {
+  openSheet(label, [
+    ['⚡ Adicionar às ações rápidas', () => addQuick(label, action)],
+    ['📶 Gravar em tag NFC', () => { nfcPreset = { l: label, a: action }; go('nfc'); }],
+    ['🔗 Copiar link (atalho / automação)', () => copyText(actionUrl(action))],
+    ['ℹ Ação: ' + (typeof action === 'string' ? action : JSON.stringify(action)), () => { }],
+  ]);
+}
+function renderRemote(r) {
+  const cols = r.cols || 3;
+  const grid = h('div', { class: 'grid', style: `grid-template-columns: repeat(${cols}, 1fr)` });
+  for (const row of r.rows) for (const [l, a, o] of row) grid.append(makeButton(l, a, o || {}));
+  if (r.slider === 'vol') {
+    const s = h('input', { type: 'range', min: 0, max: 100, step: 2, value: store.get('lastVol', 50), class: 'slider' });
+    const lab = h('div', { class: 'note', style: 'text-align:center' }, `Definir volume: ${s.value}%`);
+    s.oninput = () => lab.textContent = `Definir volume: ${s.value}%`;
+    s.onchange = () => { store.set('lastVol', +s.value); act('vol:set:' + s.value); };
+    view.append(lab, s);
+  }
+  view.append(grid);
+  if (r.note) view.append(h('p', { class: 'note' }, r.note));
+  if (!r.special && !['media', 'volume', 'power', 'apps', 'websites', 'brightness'].includes(r.id))
+    view.append(h('p', { class: 'note' }, 'Os atalhos vão para a janela em foco no PC. Use "Janelas abertas" para trocar de programa. Segure um botão para mais opções.'));
+  if (r.custom) view.append(h('button', { class: 'secondary', style: 'margin-top:12px;width:100%', onclick: () => { editing = custom.find((c) => c.id === r.id); go('editor'); } }, '✏ Editar este controle'));
+  cleanup = () => { cleanupFns.forEach((f) => f()); cleanupFns = []; };
+}
+
+// ============================================================ sheet
+function openSheet(title, options, extra) {
+  const sh = $('#sheet'), body = $('.sheet-body', sh);
+  body.innerHTML = ''; body.append(h('h3', {}, title));
+  for (const o of options.filter(Boolean)) body.append(h('button', { class: 'opt', onclick: () => { closeSheet(); o[1](); } }, o[0]));
+  if (extra) extra(body);
+  sh.classList.remove('hidden');
+}
+function closeSheet() { $('#sheet').classList.add('hidden'); }
+$('.sheet-bg').onclick = closeSheet;
+
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); toast('Copiado!'); }
+  catch {
+    const ta = h('textarea', { style: 'position:fixed;opacity:0' }); ta.value = t; document.body.append(ta); ta.select();
+    try { document.execCommand('copy'); toast('Copiado!'); } catch { prompt('Copie:', t); }
+    ta.remove();
+  }
+}
+const actionUrl = (a) => `http://${location.hostname}:${info.http_port}/a/${encodeURIComponent(typeof a === 'string' ? a : JSON.stringify(a))}?t=${encodeURIComponent(TOKEN)}`;
+
+// ============================================================ construtor de ação (editor, NFC, rápidas)
+const ACTION_TYPES = [
+  ['key', 'Tecla / atalho', 'ex.: ctrl+c, alt+f4, win+d, f5, enter'],
+  ['text', 'Digitar texto', 'texto que será digitado'],
+  ['media', 'Mídia', 'playpause, next, prev, stop'],
+  ['vol', 'Volume', 'up, down, mute ou set:50'],
+  ['open', 'Abrir site / arquivo / app', 'https://..., C:\\pasta\\arquivo, spotify:'],
+  ['run', 'Executar comando', 'ex.: notepad, start chrome, shutdown /a'],
+  ['power', 'Energia', 'lock, sleep, shutdown, restart, monitoroff, cancel'],
+  ['mouse', 'Clique do mouse', 'left, right, middle, double'],
+  ['bright', 'Brilho', 'up, down ou 0-100'],
+  ['voice', 'Comando de voz (frase)', 'ex.: abrir youtube'],
+  ['seq', 'Sequência (avançado)', 'ações separadas por ; ex.: key:win+r; wait:300; text:notepad; key:enter'],
+];
+function actionBuilder(initial = 'key:') {
+  let [typ, ...rest] = (typeof initial === 'string' ? initial : 'seq').split(':');
+  let arg = rest.join(':');
+  if (Array.isArray(initial)) { typ = 'seq'; arg = initial.join('; '); }
+  const sel = h('select', {}, ACTION_TYPES.map(([v, l]) => h('option', { value: v }, l)));
+  sel.value = ACTION_TYPES.some((t) => t[0] === typ) ? typ : 'key';
+  const inp = h('input', { value: arg });
+  const hint = () => inp.placeholder = ACTION_TYPES.find((t) => t[0] === sel.value)[2];
+  sel.onchange = hint; hint();
+  const test = h('button', { class: 'secondary', style: 'flex:0 0 auto', onclick: () => act(value()) }, '▶');
+  function value() {
+    if (sel.value === 'seq') return inp.value.split(';').map((s) => s.trim()).filter(Boolean);
+    return sel.value + ':' + inp.value.trim();
+  }
+  return { el: h('div', { class: 'stack' }, sel, h('div', { class: 'row' }, inp, test)), value };
+}
+
+// ============================================================ TRACKPAD
+function viewTrackpad() {
+  view.className = 'full';
+  const pad = h('div', { id: 'pad' }, h('div', { class: 'hint', html: '1 dedo: mover · toque: clique<br>2 dedos: rolar · toque com 2: botão direito<br>toque duplo e segure: arrastar · 3 dedos: meio' }));
+  const strip = h('div', { id: 'scrollStrip' }, '⇕ rolar');
+  const mb = (label, b) => {
+    const el = h('button', { class: 'btn' }, label);
+    el.addEventListener('pointerdown', (e) => { e.preventDefault(); buzz(); send({ t: 'down', b }); el.classList.add('on'); });
+    const up = () => { if (el.classList.contains('on')) { send({ t: 'up', b }); el.classList.remove('on'); } };
+    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('pointerleave', up);
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    return el;
+  };
+  let dragLock = false;
+  const lockBtn = h('button', { class: 'btn', onclick: () => {
+    dragLock = !dragLock; send({ t: dragLock ? 'down' : 'up', b: 'left' }); lockBtn.classList.toggle('on', dragLock); buzz();
+  } }, '✊ Segurar');
+  view.append(h('div', { class: 'pad-wrap' }, pad, strip),
+    h('div', { class: 'mouse-btns' }, mb('Esquerdo', 'left'), mb('Meio', 'middle'), mb('Direito', 'right')),
+    h('div', { class: 'mouse-tools' }, lockBtn,
+      h('button', { class: 'btn', onclick: () => act('mouse:double') }, 'Duplo clique'),
+      h('button', { class: 'btn', onclick: () => toggleKb() }, '⌨ Teclado'),
+      h('button', { class: 'btn', onclick: () => go('settings') }, '⚙ Sensib.')));
+
+  // acumula movimento e envia 1x por frame
+  let ax = 0, ay = 0, sAcc = 0, raf = 0;
+  const flush = () => {
+    raf = 0;
+    const dx = Math.trunc(ax), dy = Math.trunc(ay);
+    if (dx || dy) { send({ t: 'move', dx, dy }); ax -= dx; ay -= dy; }
+    const s = Math.trunc(sAcc);
+    if (s) { send({ t: 'scroll', dy: s }); sAcc -= s; }
+  };
+  const schedule = () => { if (!raf) raf = requestAnimationFrame(flush); };
+  const addMove = (dx, dy) => {
+    const v = Math.hypot(dx, dy);
+    const m = settings.sens * (1 + settings.accel * Math.min(v, 40) / 12);
+    ax += dx * m; ay += dy * m; schedule();
+  };
+  const addScroll = (dy) => { sAcc += (settings.natural ? dy : -dy) * 4 * settings.scroll; schedule(); };
+
+  let touches = {}, maxF = 0, t0 = 0, moved = 0, last = null, lastTapEnd = 0, tapTimer = null, dragCand = false, dragging = false;
+  const avgY = (ts) => [...ts].reduce((s, t) => s + t.clientY, 0) / ts.length;
+  const avgX = (ts) => [...ts].reduce((s, t) => s + t.clientX, 0) / ts.length;
+  pad.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    if (e.touches.length === 1) {
+      t0 = Date.now(); moved = 0; maxF = 1;
+      if (tapTimer) { clearTimeout(tapTimer); tapTimer = null; dragCand = true; } else dragCand = false;
+    }
+    maxF = Math.max(maxF, e.touches.length);
+    last = { x: avgX(e.touches), y: avgY(e.touches), n: e.touches.length };
+  }, { passive: false });
+  pad.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const x = avgX(e.touches), y = avgY(e.touches), n = e.touches.length;
+    if (!last || last.n !== n) { last = { x, y, n }; return; }
+    const dx = x - last.x, dy = y - last.y;
+    moved += Math.abs(dx) + Math.abs(dy);
+    if (n === 1) {
+      if (dragCand && !dragging && moved > 6) { dragging = true; send({ t: 'down', b: 'left' }); buzz(20); }
+      addMove(dx, dy);
+    } else if (n === 2) addScroll(dy);
+    last = { x, y, n };
+  }, { passive: false });
+  pad.addEventListener('touchend', (e) => {
+    e.preventDefault();
+    if (e.touches.length) { last = { x: avgX(e.touches), y: avgY(e.touches), n: e.touches.length }; return; }
+    const quickTap = Date.now() - t0 < 250 && moved < 12;
+    if (dragging) { send({ t: 'up', b: 'left' }); dragging = false; dragCand = false; return; }
+    if (!quickTap || !settings.tapClick) { dragCand = false; return; }
+    if (maxF === 2) { buzz(); send({ t: 'click', b: 'right' }); return; }
+    if (maxF >= 3) { buzz(); send({ t: 'click', b: 'middle' }); return; }
+    if (dragCand) { dragCand = false; buzz(); send({ t: 'click', b: 'left', n: 2 }); return; }
+    tapTimer = setTimeout(() => { tapTimer = null; buzz(); send({ t: 'click', b: 'left' }); }, 200);
+  }, { passive: false });
+  // mouse de verdade (para testar no PC)
+  let mdown = null;
+  pad.addEventListener('mousedown', (e) => mdown = { x: e.clientX, y: e.clientY, m: 0 });
+  window.addEventListener('mousemove', mm);
+  function mm(e) { if (!mdown) return; const dx = e.clientX - mdown.x, dy = e.clientY - mdown.y; mdown.m += Math.abs(dx) + Math.abs(dy); mdown.x = e.clientX; mdown.y = e.clientY; addMove(dx, dy); }
+  pad.addEventListener('mouseup', () => { if (mdown && mdown.m < 4) send({ t: 'click', b: 'left' }); mdown = null; });
+
+  let sy = null;
+  strip.addEventListener('touchstart', (e) => { e.preventDefault(); sy = e.touches[0].clientY; }, { passive: false });
+  strip.addEventListener('touchmove', (e) => { e.preventDefault(); const y = e.touches[0].clientY; addScroll((y - sy) * 1.5); sy = y; }, { passive: false });
+  cleanup = () => { window.removeEventListener('mousemove', mm); if (dragLock) send({ t: 'up', b: 'left' }); if (dragging) send({ t: 'up', b: 'left' }); };
+}
+
+// ============================================================ TECLADO ESTENDIDO
+function viewKeyboard() {
+  const live = h('textarea', { class: 'live', autocapitalize: 'off', autocomplete: 'off', spellcheck: 'false', placeholder: 'Toque aqui e digite — cada letra vai direto para o PC' });
+  attachLive(live);
+  const k = (label, key, cls = '') => h('button', { class: 'btn ' + cls, onclick: () => pressWithMods(key) }, label);
+  const fkeys = Array.from({ length: 12 }, (_, i) => k('F' + (i + 1), 'f' + (i + 1)));
+  const combo = (label, c) => h('button', { class: 'btn', onclick: () => keyPress(c) }, label);
+  const sendBox = h('textarea', { rows: 2, placeholder: 'Ou escreva/dite (microfone do teclado) e envie de uma vez' });
+  view.append(
+    h('h2', {}, 'Digitação ao vivo'), live,
+    h('h2', {}, 'Modificadores', h('span', { class: 'grow' }), h('small', { style: 'text-transform:none;letter-spacing:0' }, 'toque 2x = travar')),
+    h('div', { class: 'mods' }, ['ctrl', 'alt', 'shift', 'win'].map(modBtn)),
+    h('h2', {}, 'Teclas'),
+    h('div', { class: 'keys' },
+      k('Esc', 'esc'), k('Tab', 'tab'), k('⌫', 'backspace'), k('Del', 'delete'), k('Ins', 'insert'), k('↵', 'enter', 'blue'),
+      k('Home', 'home'), k('End', 'end'), k('PgUp', 'pgup'), k('PgDn', 'pgdn'), k('PrtSc', 'printscreen'), k('Menu', 'apps'),
+      h('div'), h('div'), k('▲', 'up'), h('div'), h('div'), k('Espaço', 'space'),
+      h('div'), k('◀', 'left'), k('▼', 'down'), k('▶', 'right'), h('div'), k('Pause', 'pause'),
+      k('Caps', 'capslock'), k('NumLk', 'numlock'), k('ScrLk', 'scrolllock'), k('Win', 'win'), k('Ctrl', 'ctrl'), k('Alt', 'alt'),
+    ),
+    h('h2', {}, 'Teclas de função'), h('div', { class: 'keys' }, fkeys),
+    h('h2', {}, 'Combinações'),
+    h('div', { class: 'keys', style: 'grid-template-columns:repeat(3,1fr)' },
+      combo('Copiar', 'ctrl+c'), combo('Colar', 'ctrl+v'), combo('Recortar', 'ctrl+x'),
+      combo('Desfazer', 'ctrl+z'), combo('Refazer', 'ctrl+y'), combo('Sel. tudo', 'ctrl+a'),
+      combo('Alt+Tab', 'alt+tab'), combo('Alt+F4', 'alt+f4'), combo('Win+D', 'win+d'),
+      combo('Ctrl+Alt+Del', 'ctrl+alt+delete'), combo('Ctrl+Shift+Esc', 'ctrl+shift+esc'), combo('Win+L', 'win+l')),
+    h('h2', {}, 'Enviar texto'), sendBox,
+    h('div', { class: 'row', style: 'margin-top:8px' },
+      h('button', { class: 'secondary', onclick: () => { if (sendBox.value) { send({ t: 'text', s: sendBox.value }); toast('Texto enviado'); sendBox.value = ''; } } }, 'Digitar no PC'),
+      h('button', { class: 'primary', onclick: () => { if (sendBox.value) { send({ t: 'text', s: sendBox.value + '\n' }); sendBox.value = ''; toast('Enviado + Enter'); } } }, 'Digitar + Enter')),
+    h('p', { class: 'note' }, 'Ctrl+Alt+Del não pode ser simulado pelo Windows por segurança (vai abrir o Gerenciador de tarefas pela outra combinação).'));
+  refreshMods();
+}
+
+// barra de teclado rápido (botão ⌨ do topo)
+function setupKbBar() {
+  const bar = $('#kbBar'), row = $('.mods-row', bar), ta = $('#globalKb');
+  const k = (l, key) => h('button', { class: 'btn', onclick: () => pressWithMods(key) }, l);
+  row.append(...['ctrl', 'alt', 'shift', 'win'].map(modBtn), k('Esc', 'esc'), k('Tab', 'tab'), k('◀', 'left'), k('▲', 'up'), k('▼', 'down'), k('▶', 'right'),
+    k('⌫', 'backspace'), k('Del', 'delete'), k('↵', 'enter'), k('Home', 'home'), k('End', 'end'),
+    ...Array.from({ length: 12 }, (_, i) => k('F' + (i + 1), 'f' + (i + 1))),
+    h('button', { class: 'btn', onclick: () => toggleKb(false) }, '✕'));
+  attachLive(ta);
+  $('#kbBtn').onclick = () => toggleKb();
+}
+function toggleKb(show) {
+  const bar = $('#kbBar');
+  const on = show ?? bar.classList.contains('hidden');
+  bar.classList.toggle('hidden', !on);
+  view.style.paddingBottom = on ? '130px' : '';
+  if (on) { $('#globalKb').focus(); refreshMods(); }
+}
+
+// ============================================================ DUPLICAÇÃO DE TELA
+function viewMirror() {
+  view.className = 'full';
+  const mons = info.monitors.length ? info.monitors : [{ width: 0, height: 0 }];
+  const monSel = h('select', {}, mons.map((m, i) => h('option', { value: i + 1 }, `Tela ${i + 1}${m.width ? ` (${m.width}×${m.height})` : ''}`)));
+  const qSel = h('select', {}, [['low', 'Qualidade baixa'], ['med', 'Média'], ['high', 'Alta'], ['max', 'Máxima']].map(([v, l]) => h('option', { value: v }, l)));
+  qSel.value = settings.mirrorQ;
+  const modeSel = h('select', {}, h('option', { value: 'click' }, 'Toque = clique'), h('option', { value: 'move' }, 'Toque = só mover'), h('option', { value: 'view' }, 'Só assistir'));
+  let zoom = 1;
+  const zoomBtn = h('button', { class: 'secondary', onclick: () => { zoom = zoom >= 3 ? 1 : zoom + 1; img.style.width = zoom * 100 + '%'; zoomBtn.textContent = `🔍 ${zoom}x`; } }, '🔍 1x');
+  const fsBtn = h('button', { class: 'secondary', onclick: async () => {
+    try { if (!document.fullscreenElement) { await document.documentElement.requestFullscreen(); await screen.orientation.lock('landscape').catch(() => { }); } else await document.exitFullscreen(); } catch { }
+  } }, '⛶');
+  const img = h('img', { id: 'mirrorImg', alt: 'Tela do PC', draggable: 'false' });
+  const box = h('div', { id: 'mirrorBox' }, img);
+  view.append(h('div', { class: 'mirror-tools' }, monSel, qSel, modeSel, zoomBtn, fsBtn,
+    h('button', { class: 'secondary', onclick: () => toggleKb() }, '⌨')), box);
+  const Q = { low: [640, 40, 8], med: [1000, 55, 12], high: [1400, 70, 15], max: [1920, 82, 20] };
+  const start = () => {
+    const [w, q, fps] = Q[qSel.value];
+    img.src = `/mjpeg?mon=${monSel.value}&w=${w}&q=${q}&fps=${fps}&t=${encodeURIComponent(TOKEN)}&_=${Date.now()}`;
+  };
+  monSel.onchange = start; qSel.onchange = () => { settings.mirrorQ = qSel.value; saveSettings(); start(); };
+  start();
+
+  const pos = (cx, cy) => { const r = img.getBoundingClientRect(); return { x: (cx - r.left) / r.width, y: (cy - r.top) / r.height, px: cx - box.getBoundingClientRect().left + box.scrollLeft, py: cy - box.getBoundingClientRect().top + box.scrollTop }; };
+  const mark = (p) => { const m = h('div', { class: 'tapmark', style: `left:${p.px}px;top:${p.py}px` }); box.append(m); setTimeout(() => m.remove(), 450); };
+  let st = null, holdT, lastTap = 0;
+  img.addEventListener('touchstart', (e) => {
+    if (e.touches.length > 1 || modeSel.value === 'view') { st = null; clearTimeout(holdT); return; }
+    const t = e.touches[0]; st = { x: t.clientX, y: t.clientY, time: Date.now(), held: false };
+    holdT = setTimeout(() => { if (!st) return; st.held = true; buzz(30); const p = pos(st.x, st.y); mark(p); send({ t: 'abs', x: p.x, y: p.y, mon: +monSel.value, b: 'right' }); }, 550);
+  }, { passive: true });
+  img.addEventListener('touchmove', (e) => { if (st && Math.hypot(e.touches[0].clientX - st.x, e.touches[0].clientY - st.y) > 10) { clearTimeout(holdT); st = null; } }, { passive: true });
+  img.addEventListener('touchend', (e) => {
+    clearTimeout(holdT);
+    if (!st || st.held) { st = null; return; }
+    e.preventDefault();
+    const p = pos(st.x, st.y); mark(p); buzz();
+    const now = Date.now();
+    const b = modeSel.value === 'click' ? 'left' : null;
+    send({ t: 'abs', x: p.x, y: p.y, mon: +monSel.value, b });
+    if (b && now - lastTap < 350) send({ t: 'click', b: 'left' }); // segundo clique = duplo clique
+    lastTap = now; st = null;
+  });
+  img.addEventListener('click', (e) => { // uso com mouse no PC
+    if (e.pointerType === 'touch' || modeSel.value === 'view') return;
+    const p = pos(e.clientX, e.clientY); send({ t: 'abs', x: p.x, y: p.y, mon: +monSel.value, b: modeSel.value === 'click' ? 'left' : null });
+  });
+  img.addEventListener('contextmenu', (e) => e.preventDefault());
+  img.onerror = () => { setTimeout(() => { if (current === 'mirror') start(); }, 1500); };
+  const vis = () => { if (document.hidden) img.src = ''; else if (current === 'mirror') start(); };
+  document.addEventListener('visibilitychange', vis);
+  cleanup = () => { img.src = ''; document.removeEventListener('visibilitychange', vis); if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); };
+}
+
+// ============================================================ VOZ
+const VOICE_EXAMPLES = ['abrir youtube', 'tocar lofi no youtube', 'pausar', 'próxima', 'aumentar volume', 'volume 30', 'mudo',
+  'pesquisar previsão do tempo', 'digitar olá mundo', 'abrir bloco de notas', 'abrir spotify', 'nova aba', 'fechar aba',
+  'fechar janela', 'minimizar tudo', 'tela cheia', 'tirar print', 'bloquear', 'desligar tela', 'desligar', 'cancelar desligamento', 'brilho 50'];
+function viewVoice() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const heard = h('div', { class: 'heard' }, '');
+  const result = h('p', { class: 'note', style: 'text-align:center' }, '');
+  const hist = h('div', { class: 'list' });
+  const run = (text) => { heard.textContent = `“${text}”`; result.textContent = '...'; send({ t: 'voice', s: text }); };
+  const listener = (d) => {
+    result.textContent = (d.ok ? '✅ ' : '⚠️ ') + d.msg; buzz(d.ok ? 15 : [30, 50, 30]);
+    hist.prepend(h('div', { class: 'item' }, h('div', { class: 'ic' }, d.ok ? '✅' : '⚠️'), h('div', { class: 'txt' }, h('div', { class: 't1' }, heard.textContent), h('div', { class: 't2' }, d.msg))));
+  };
+  voiceListeners.add(listener);
+  const mic = h('button', { class: 'mic' }, '🎙️');
+  let rec = null;
+  if (SR && window.isSecureContext) {
+    rec = new SR(); rec.lang = 'pt-BR'; rec.interimResults = true; rec.maxAlternatives = 1;
+    rec.onresult = (e) => {
+      const r = e.results[e.results.length - 1];
+      heard.textContent = r[0].transcript;
+      if (r.isFinal) run(r[0].transcript.trim());
+    };
+    rec.onend = () => mic.classList.remove('listening');
+    rec.onerror = (e) => { mic.classList.remove('listening'); toast('Microfone: ' + e.error, true); };
+    mic.onclick = () => { if (mic.classList.contains('listening')) { rec.stop(); return; } try { rec.start(); mic.classList.add('listening'); heard.textContent = 'Ouvindo...'; buzz(); } catch { } };
+  } else {
+    mic.onclick = () => { input.focus(); toast('Use o 🎤 do teclado do celular e toque em Enviar'); };
+  }
+  const input = h('input', { placeholder: 'Digite ou dite um comando...', enterkeyhint: 'send' });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && input.value.trim()) { run(input.value.trim()); input.value = ''; } });
+  view.append(mic, heard, result,
+    !(SR && window.isSecureContext) ? h('p', { class: 'note', html: 'O reconhecimento de voz do navegador precisa da <b>conexão segura (HTTPS)</b> — veja o QR code “seguro” no PC. Enquanto isso, use o <b>🎤 do teclado do celular</b> na caixa abaixo.' }) : null,
+    h('div', { class: 'row' }, input, h('button', { class: 'primary', style: 'flex:0 0 auto', onclick: () => { if (input.value.trim()) { run(input.value.trim()); input.value = ''; } } }, 'Enviar')),
+    h('h2', {}, 'Exemplos (toque para testar)'),
+    h('div', { class: 'examples' }, VOICE_EXAMPLES.map((x) => h('span', { onclick: () => run(x) }, x))),
+    h('h2', {}, 'Histórico'), hist);
+  cleanup = () => { voiceListeners.delete(listener); if (rec) try { rec.abort(); } catch { } };
+}
+
+// ============================================================ JANELAS
+function viewWindows() {
+  const list = h('div', { class: 'list' });
+  const load = async () => {
+    try {
+      const ws = await api('/api/windows');
+      list.innerHTML = '';
+      for (const w of ws) {
+        const op = (o) => async (e) => { e.stopPropagation(); buzz(); await api('/api/window', { json: { hwnd: w.hwnd, op: o } }); setTimeout(load, 300); };
+        list.append(h('div', { class: 'item', onclick: op('focus') },
+          h('div', { class: 'ic' }, w.min ? '🗕' : '🗔'),
+          h('div', { class: 'txt' }, h('div', { class: 't1' }, w.title), h('div', { class: 't2' }, w.exe)),
+          h('button', { class: 'mini', onclick: op('min') }, '_'), h('button', { class: 'mini', onclick: op('max') }, '□'),
+          h('button', { class: 'mini', onclick: op('close') }, '✕')));
+      }
+      if (!ws.length) list.append(h('p', { class: 'note' }, 'Nenhuma janela aberta.'));
+    } catch (e) { toast(e.message, true); }
+  };
+  view.append(h('div', { class: 'row' },
+    h('button', { class: 'secondary', onclick: load }, '⟳ Atualizar'),
+    h('button', { class: 'secondary', onclick: () => keyPress('alt+tab') }, 'Alt+Tab'),
+    h('button', { class: 'secondary', onclick: () => keyPress('win+d') }, 'Área de trabalho')),
+    h('p', { class: 'note' }, 'Toque numa janela para trazê-la para frente.'), list);
+  load();
+}
+
+// ============================================================ PROCESSOS
+function viewProcs() {
+  const list = h('div', { class: 'list' }), filter = h('input', { type: 'search', placeholder: 'Filtrar processos...' });
+  let data = [];
+  const draw = () => {
+    const q = filter.value.toLowerCase(); list.innerHTML = '';
+    for (const p of data.filter((p) => p.name.toLowerCase().includes(q)).slice(0, 150)) {
+      list.append(h('div', { class: 'item' }, h('div', { class: 'ic' }, '⚙'),
+        h('div', { class: 'txt' }, h('div', { class: 't1' }, p.name), h('div', { class: 't2' }, `${fmtBytes(p.mem)} · ${p.pids.length} processo(s)`)),
+        h('button', { class: 'mini', style: 'color:#ff8a80', onclick: async () => {
+          if (!confirm(`Finalizar ${p.name}?`)) return;
+          try { const r = await api('/api/kill', { json: { pids: p.pids } }); toast(`${r.killed} finalizado(s)`); setTimeout(load, 600); } catch (e) { toast(e.message, true); }
+        } }, 'Finalizar')));
+    }
+  };
+  const load = async () => { try { data = await api('/api/procs'); draw(); } catch (e) { toast(e.message, true); } };
+  filter.oninput = draw;
+  view.append(h('div', { class: 'row' }, filter, h('button', { class: 'secondary', style: 'flex:0 0 auto', onclick: load }, '⟳')),
+    h('p', { class: 'note' }, 'Ordenado por uso de memória.'), list);
+  load();
+}
+
+// ============================================================ ARQUIVOS
+function viewFiles() {
+  let path = store.get('lastPath', '');
+  const crumbs = h('div', { class: 'crumbs' }), list = h('div', { class: 'list' });
+  const upInput = h('input', { type: 'file', multiple: true, class: 'hidden' });
+  const icon = (it) => it.dir ? (it.fav ? '⭐' : '📁') : /\.(mp4|mkv|avi|mov|webm)$/i.test(it.name) ? '🎬' : /\.(mp3|flac|wav|m4a|ogg)$/i.test(it.name) ? '🎵' : /\.(jpe?g|png|gif|webp|bmp)$/i.test(it.name) ? '🖼️' : /\.(pdf)$/i.test(it.name) ? '📕' : /\.(exe|msi|bat|lnk)$/i.test(it.name) ? '⚙' : /\.(zip|rar|7z)$/i.test(it.name) ? '🗜' : '📄';
+  const load = async (p) => {
+    try {
+      const d = await api('/api/files?path=' + encodeURIComponent(p));
+      path = d.path; store.set('lastPath', path);
+      crumbs.textContent = path || 'Este computador';
+      list.innerHTML = '';
+      if (d.parent !== null) list.append(h('div', { class: 'item', onclick: () => load(d.parent) }, h('div', { class: 'ic' }, '⬆'), h('div', { class: 'txt' }, '..')));
+      for (const it of d.items) {
+        list.append(h('div', { class: 'item', onclick: () => it.dir ? load(it.path) : fileMenu(it) },
+          h('div', { class: 'ic' }, icon(it)),
+          h('div', { class: 'txt' }, h('div', { class: 't1' }, it.name), it.size != null ? h('div', { class: 't2' }, fmtBytes(it.size)) : null)));
+      }
+      view.scrollTop = 0;
+    } catch (e) { toast(e.message, true); if (p) load(''); }
+  };
+  const fileMenu = (it) => openSheet(it.name, [
+    ['▶ Abrir no PC', async () => { try { await api('/api/open', { json: { path: it.path } }); toast('Abrindo no PC'); } catch (e) { toast(e.message, true); } }],
+    ['⬇ Baixar para o celular', () => { location.href = `/api/download?path=${encodeURIComponent(it.path)}&t=${encodeURIComponent(TOKEN)}`; }],
+    ['📶 Gravar "abrir este arquivo" em tag NFC', () => { nfcPreset = { l: it.name, a: 'open:' + it.path }; go('nfc'); }],
+    ['⚡ Adicionar às ações rápidas', () => addQuick('📄 ' + it.name.slice(0, 14), 'open:' + it.path)],
+  ]);
+  upInput.onchange = async () => {
+    if (!upInput.files.length) return;
+    const fd = new FormData(); for (const f of upInput.files) fd.append('file', f, f.name);
+    toast('Enviando...');
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/upload'); xhr.setRequestHeader('X-Token', TOKEN);
+    xhr.upload.onprogress = (e) => e.lengthComputable && toast(`Enviando ${Math.round(e.loaded / e.total * 100)}%`);
+    xhr.onload = () => { toast(xhr.status === 200 ? '✅ Salvo em Downloads do PC' : 'Falha no envio', xhr.status !== 200); };
+    xhr.send(fd); upInput.value = '';
+  };
+  view.append(h('div', { class: 'row' },
+    h('button', { class: 'secondary', onclick: () => load('') }, '🏠 Início'),
+    h('button', { class: 'primary', onclick: () => upInput.click() }, '⬆ Enviar do celular p/ PC')), upInput, crumbs, list);
+  load(path);
+}
+
+// ============================================================ CLIPBOARD
+function viewClipboard() {
+  const ta = h('textarea', { rows: 7, placeholder: 'Texto...' });
+  view.append(h('p', { class: 'note' }, 'Troque texto entre o celular e a área de transferência do PC.'), ta,
+    h('div', { class: 'stack', style: 'margin-top:10px' },
+      h('button', { class: 'secondary', onclick: async () => { try { ta.value = (await api('/api/clipboard')).text; toast('Recebido do PC'); } catch (e) { toast(e.message, true); } } }, '⬇ Pegar o que está copiado no PC'),
+      h('button', { class: 'secondary', onclick: async () => { try { await api('/api/clipboard', { json: { text: ta.value } }); toast('Copiado no PC'); } catch (e) { toast(e.message, true); } } }, '⬆ Copiar este texto no PC'),
+      h('button', { class: 'primary', onclick: async () => { try { await api('/api/clipboard', { json: { text: ta.value } }); keyPress('ctrl+v'); toast('Colado no PC'); } catch (e) { toast(e.message, true); } } }, '📋 Colar este texto no PC (Ctrl+V)'),
+      h('button', { class: 'secondary', onclick: () => copyText(ta.value) }, '📱 Copiar para o celular')));
+}
+
+// ============================================================ EXECUTAR
+function viewRun() {
+  const recent = store.get('runHist', ['notepad', 'calc', 'start chrome', 'explorer', 'taskmgr', 'ms-settings:']);
+  const inp = h('input', { placeholder: 'Comando, programa, site ou caminho', enterkeyhint: 'go' });
+  const list = h('div', { class: 'list' });
+  const go2 = (cmd, open) => {
+    if (!cmd) return;
+    act((open || /^[a-z]+:|^https?:|^[a-z]:\\/i.test(cmd) ? 'open:' : 'run:') + cmd);
+    const i = recent.indexOf(cmd); if (i >= 0) recent.splice(i, 1); recent.unshift(cmd); recent.length = Math.min(recent.length, 20);
+    store.set('runHist', recent); draw(); toast('Executando: ' + cmd);
+  };
+  const draw = () => { list.innerHTML = ''; recent.forEach((c) => list.append(h('div', { class: 'item', onclick: () => go2(c) }, h('div', { class: 'ic' }, '▶'), h('div', { class: 'txt' }, h('div', { class: 't1' }, c))))); };
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') go2(inp.value.trim()); });
+  view.append(inp, h('div', { class: 'row', style: 'margin-top:8px' },
+    h('button', { class: 'primary', onclick: () => go2(inp.value.trim()) }, '▶ Executar'),
+    h('button', { class: 'secondary', onclick: () => go2(inp.value.trim(), true) }, '📂 Abrir (arquivo/site)')),
+    h('p', { class: 'note', html: 'Ex.: <b>notepad</b>, <b>start chrome</b>, <b>https://youtube.com</b>, <b>C:\\Users</b>, <b>shutdown /a</b>' }),
+    h('h2', {}, 'Recentes'), list);
+  draw();
+}
+
+// ============================================================ NFC
+let nfcPreset = null;
+const NFC_PRESETS = [
+  ['⏯ Play/Pause', 'media:playpause'], ['🔒 Bloquear PC', 'power:lock'], ['🔇 Mudo', 'vol:mute'],
+  ['🌙 Suspender', 'power:sleep'], ['🖥 Desligar tela', 'power:monitoroff'], ['🎬 Abrir Netflix', 'open:https://www.netflix.com'],
+  ['🎵 Abrir Spotify', 'open:spotify:'], ['🖥 Área de trabalho', 'key:win+d'],
+];
+function viewNfc() {
+  const label = h('input', { placeholder: 'Nome (ex.: Tag da mesa)' });
+  const preset = nfcPreset; nfcPreset = null;
+  const ab = actionBuilder(preset ? preset.a : 'media:playpause');
+  if (preset) label.value = preset.l;
+  const holder = h('div', {}, ab.el);
+  const status = h('p', { class: 'note' });
+  const supported = 'NDEFReader' in window;
+  const write = async () => {
+    if (!supported) return toast(window.isSecureContext ? 'Este navegador não tem Web NFC (use Chrome no Android)' : 'Abra pela conexão segura (HTTPS) para gravar tags', true);
+    const url = actionUrl(ab.value());
+    try {
+      const nd = new NDEFReader();
+      status.textContent = '📶 Aproxime a tag NFC do celular...'; buzz(30);
+      await nd.write({ records: [{ recordType: 'url', data: url }] });
+      status.textContent = '✅ Tag gravada! Encoste o celular nela para executar no PC.'; buzz([30, 60, 30]);
+      const saved = store.get('nfcTags', []); saved.unshift({ l: label.value || 'Tag', a: ab.value(), when: Date.now() }); store.set('nfcTags', saved.slice(0, 30));
+    } catch (e) { status.textContent = '⚠️ ' + e.message; }
+  };
+  view.append(
+    h('p', { class: 'note', html: 'Grave uma ação numa <b>tag NFC</b> (adesivo/chaveiro). Depois, é só encostar o celular desbloqueado na tag: ele abre o link e o PC executa a ação — sem nem abrir o app.' }),
+    h('label', { class: 'field' }, 'Nome', label),
+    h('h2', {}, 'Ação'), h('div', { class: 'examples' }, NFC_PRESETS.map(([l, a]) => h('span', { onclick: () => { label.value = l; const nb = actionBuilder(a); holder.innerHTML = ''; holder.append(nb.el); ab.value = nb.value; } }, l))),
+    h('div', { style: 'margin-top:10px' }, holder),
+    h('div', { class: 'stack', style: 'margin-top:12px' },
+      h('button', { class: 'primary', onclick: write }, '📶 Gravar na tag NFC'),
+      h('button', { class: 'secondary', onclick: () => copyText(actionUrl(ab.value())) }, '🔗 Copiar link da ação (para Tasker, atalhos, etc.)')),
+    status,
+    !supported ? h('p', { class: 'note', html: window.isSecureContext ? 'Seu navegador não suporta Web NFC. Use o <b>Chrome no Android</b>. Você ainda pode copiar o link e gravá-lo na tag com um app como o <b>NFC Tools</b>.' : 'Para gravar direto daqui, abra o app pela <b>conexão segura (HTTPS)</b>. Ou copie o link e grave com o app <b>NFC Tools</b> (registro do tipo URL).' }) : null,
+    h('h2', {}, 'Tags gravadas'),
+    h('div', { class: 'list' }, store.get('nfcTags', []).map((t) => h('div', { class: 'item', onclick: () => act(t.a) }, h('div', { class: 'ic' }, '📶'),
+      h('div', { class: 'txt' }, h('div', { class: 't1' }, t.l), h('div', { class: 't2' }, typeof t.a === 'string' ? t.a : t.a.join('; ')))))));
+}
+
+// ============================================================ EDITOR DE REMOTOS
+let editing = null;
+const COLORS = [['', 'Padrão'], ['green', 'Verde'], ['red', 'Vermelho'], ['blue', 'Azul']];
+async function saveCustom() { await api('/api/custom', { method: 'PUT', json: custom }); rebuildRemotes(); }
+function viewEditor() {
+  if (!editing) {
+    const list = h('div', { class: 'list' });
+    custom.forEach((c) => list.append(h('div', { class: 'item', onclick: () => go(c.id) }, h('div', { class: 'ic' }, c.icon || '⭐'),
+      h('div', { class: 'txt' }, h('div', { class: 't1' }, c.name), h('div', { class: 't2' }, `${c.buttons.length} botões`)),
+      h('button', { class: 'mini', onclick: (e) => { e.stopPropagation(); editing = c; go('editor', false); } }, '✏'),
+      h('button', { class: 'mini', onclick: async (e) => { e.stopPropagation(); if (!confirm(`Apagar "${c.name}"?`)) return; custom = custom.filter((x) => x !== c); await saveCustom(); go('editor', false); } }, '🗑'))));
+    view.append(
+      h('button', { class: 'primary', style: 'width:100%', onclick: () => { editing = { id: 'c' + Date.now().toString(36), name: '', icon: '⭐', cols: 3, buttons: [{ l: '⏯', a: 'media:playpause', c: 'green' }] }; go('editor', false); } }, '+ Novo controle remoto'),
+      h('h2', {}, 'Meus controles'), custom.length ? list : h('p', { class: 'note' }, 'Você ainda não criou nenhum. Eles aparecem na tela inicial em "Personalizados".'),
+      h('h2', {}, 'Importar / exportar'),
+      h('div', { class: 'row' },
+        h('button', { class: 'secondary', onclick: () => copyText(JSON.stringify(custom, null, 1)) }, '📤 Copiar JSON'),
+        h('button', { class: 'secondary', onclick: async () => {
+          const t = prompt('Cole o JSON dos controles:'); if (!t) return;
+          try { const arr = JSON.parse(t); if (!Array.isArray(arr)) throw new Error('JSON inválido'); custom = custom.concat(arr.filter((x) => x.name && Array.isArray(x.buttons))); await saveCustom(); go('editor', false); toast('Importado!'); } catch (e) { toast(e.message, true); }
+        } }, '📥 Importar')));
+    return;
+  }
+  setTitle(editing.name ? 'Editar: ' + editing.name : 'Novo controle');
+  const e = JSON.parse(JSON.stringify(editing));
+  const name = h('input', { value: e.name, placeholder: 'Nome (ex.: Sala de cinema)' });
+  const icon = h('input', { value: e.icon, placeholder: 'Emoji', style: 'max-width:80px;text-align:center;font-size:22px' });
+  const cols = h('select', {}, [2, 3, 4, 5].map((n) => h('option', { value: n }, n + ' colunas'))); cols.value = e.cols;
+  const btnList = h('div', { class: 'stack' });
+  const builders = [];
+  const draw = () => {
+    btnList.innerHTML = ''; builders.length = 0;
+    e.buttons.forEach((b, i) => {
+      const l = h('input', { value: b.l, placeholder: 'Rótulo' });
+      const c = h('select', { style: 'max-width:110px' }, COLORS.map(([v, t]) => h('option', { value: v }, t))); c.value = b.c || '';
+      const ab = actionBuilder(b.a);
+      builders.push(() => ({ l: l.value, a: ab.value(), c: c.value || undefined }));
+      const sync = () => { e.buttons = builders.map((f) => f()); };
+      btnList.append(h('div', { class: 'ed-btn' }, h('div', { class: 'row' }, l, c), ab.el,
+        h('div', { class: 'tools' },
+          h('button', { onclick: () => { sync(); if (i > 0) { [e.buttons[i - 1], e.buttons[i]] = [e.buttons[i], e.buttons[i - 1]]; draw(); } } }, '↑'),
+          h('button', { onclick: () => { sync(); if (i < e.buttons.length - 1) { [e.buttons[i + 1], e.buttons[i]] = [e.buttons[i], e.buttons[i + 1]]; draw(); } } }, '↓'),
+          h('button', { onclick: () => { sync(); e.buttons.splice(i + 1, 0, { ...e.buttons[i] }); draw(); } }, '⧉ Duplicar'),
+          h('button', { onclick: () => { sync(); e.buttons.splice(i, 1); draw(); } }, '🗑'))));
+    });
+  };
+  draw();
+  const collect = () => { e.buttons = builders.map((f) => f()); e.name = name.value.trim(); e.icon = icon.value.trim() || '⭐'; e.cols = +cols.value; return e; };
+  view.append(
+    h('div', { class: 'row' }, icon, name), h('div', { style: 'margin-top:8px' }, cols),
+    h('h2', {}, 'Botões'), btnList,
+    h('button', { class: 'secondary', style: 'width:100%;margin-top:10px', onclick: () => { collect(); e.buttons.push({ l: '', a: 'key:' }); draw(); } }, '+ Adicionar botão'),
+    h('div', { class: 'row', style: 'margin-top:14px' },
+      h('button', { class: 'secondary', onclick: () => { editing = null; go('editor', false); } }, 'Cancelar'),
+      h('button', { class: 'primary', onclick: async () => {
+        collect(); if (!e.name) return toast('Dê um nome ao controle', true);
+        e.buttons = e.buttons.filter((b) => b.l);
+        const idx = custom.findIndex((c) => c.id === e.id);
+        if (idx >= 0) custom[idx] = e; else custom.push(e);
+        try { await saveCustom(); editing = null; toast('Salvo!'); go(e.id); } catch (err) { toast(err.message, true); }
+      } }, '💾 Salvar')),
+    h('p', { class: 'note', html: 'Teclas: letras, números, <b>enter esc tab space backspace delete up down left right home end pgup pgdn f1…f24 ctrl alt shift win</b>, e mídia <b>volup voldown mute playpause next prev</b>. Combine com +, ex.: <b>ctrl+shift+t</b>. Use o ▶ para testar.' }));
+}
+
+// ============================================================ CONFIGURAÇÕES
+function renderSettings() {
+  setTitle('Configurações');
+  const slider = (label, key, min, max, step) => {
+    const val = h('b', {}, settings[key]);
+    const s = h('input', { type: 'range', min, max, step, value: settings[key], class: 'slider', oninput: () => { settings[key] = +s.value; val.textContent = s.value; saveSettings(); } });
+    return h('label', { class: 'field' }, h('span', {}, label, ': ', val), s);
+  };
+  const check = (label, key) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings[key] || null, onchange: (e) => { settings[key] = e.target.checked; saveSettings(); } }), label);
+  const https = `https://${location.hostname}:${info.https_port}/?t=${TOKEN}`;
+  view.append(
+    h('h2', {}, 'Mouse'), h('div', { class: 'stack' },
+      slider('Sensibilidade', 'sens', 0.5, 4, 0.1), slider('Aceleração', 'accel', 0, 2, 0.1), slider('Velocidade da rolagem', 'scroll', 0.2, 3, 0.1),
+      check('Rolagem natural (invertida)', 'natural'), check('Toque no trackpad = clique', 'tapClick')),
+    h('h2', {}, 'Geral'), h('div', { class: 'stack' }, check('Vibrar ao tocar', 'vibrate')),
+    h('h2', {}, 'Instalar / atalhos'),
+    h('div', { class: 'stack' },
+      installBtn,
+      h('p', { class: 'note', html: 'No Chrome: menu ⋮ → <b>Adicionar à tela inicial</b>. Instalado, segure o ícone do app para ver as <b>ações rápidas</b> (Play/Pause, Mudo, Bloquear, Mouse...). Segure qualquer botão de um controle para criar um link/atalho dele.' }),
+      location.protocol !== 'https:' ? h('button', { class: 'secondary', onclick: () => location.href = https }, '🔐 Abrir conexão segura (voz, NFC, instalar)') : h('p', { class: 'note' }, '🔐 Você está na conexão segura.'),
+      h('button', { class: 'secondary', onclick: () => copyText(`${location.origin}/?t=${TOKEN}`) }, '🔗 Copiar link de pareamento')),
+    h('h2', {}, 'Sobre'), h('p', { class: 'note' }, `PC Remote · ${remotes.length} controles · conectado a ${location.host}. Sem anúncios, sem assinatura.`));
+}
+let deferredInstall = null;
+const installBtn = h('button', { class: 'primary hidden', onclick: async () => { if (!deferredInstall) return; deferredInstall.prompt(); deferredInstall = null; installBtn.classList.add('hidden'); } }, '📲 Instalar como app');
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; installBtn.classList.remove('hidden'); });
+
+const SPECIAL_VIEWS = { trackpad: viewTrackpad, keyboard: viewKeyboard, mirror: viewMirror, voice: viewVoice, windows: viewWindows,
+  procs: viewProcs, files: viewFiles, clipboard: viewClipboard, run: viewRun, nfc: viewNfc, editor: viewEditor };
+
+// ============================================================ início
+async function init() {
+  connect();
+  setupKbBar();
+  try { info = await api('/api/info'); } catch { }
+  try { custom = await api('/api/custom'); } catch { custom = []; }
+  try { quick = await api('/api/quick'); } catch { }
+  if (!Array.isArray(quick)) quick = DEFAULT_QUICK.slice();
+  rebuildRemotes();
+  if (qs.get('t')) history.replaceState(null, '', location.pathname + location.hash);
+  // atalhos do ícone (manifest shortcuts) e links: ?action=...  ?remote=...
+  const a = qs.get('action');
+  if (a) { const doIt = () => { send({ t: 'action', a }); toast('Executado: ' + a); }; doIt(); }
+  const start = qs.get('remote') || location.hash.slice(1) || 'home';
+  history.replaceState({ id: 'home' }, '', location.pathname);
+  if (start !== 'home' && findRemote(start)) { go(start); } else go('home', false);
+  if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => { });
+}
+init();

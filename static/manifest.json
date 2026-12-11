@@ -1,0 +1,21 @@
+{
+  "name": "PC Remote",
+  "short_name": "PC Remote",
+  "description": "Controle seu PC pelo celular",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#121417",
+  "theme_color": "#16191d",
+  "icons": [
+    { "src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/static/icon.svg", "sizes": "512x512", "type": "image/svg+xml", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Play / Pause", "short_name": "Play/Pause", "url": "/?action=media:playpause" },
+    { "name": "Mudo", "short_name": "Mudo", "url": "/?action=vol:mute" },
+    { "name": "Bloquear PC", "short_name": "Bloquear", "url": "/?action=power:lock" },
+    { "name": "Mouse / Trackpad", "short_name": "Mouse", "url": "/?remote=trackpad" }
+  ]
+}

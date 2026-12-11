@@ -1,0 +1,6 @@
+aiohttp>=3.9
+mss>=9
+pillow>=10
+psutil>=5.9
+qrcode[pil]>=7.4
+cryptography>=41
