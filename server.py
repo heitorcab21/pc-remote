@@ -268,7 +268,7 @@ def clip_set(text):
 def monitors():
     if mss is None:
         return []
-    with mss.mss() as s:
+    with (mss.MSS() if hasattr(mss, 'MSS') else mss.mss()) as s:
         return [dict(m) for m in s.monitors]
 
 def abs_click(fx, fy, mon=1, button=None):
@@ -286,7 +286,7 @@ _tl = threading.local()
 def grab_jpeg(mon=1, width=1000, quality=60):
     sct = getattr(_tl, "sct", None)
     if sct is None:
-        sct = _tl.sct = mss.mss()
+        sct = _tl.sct = (mss.MSS() if hasattr(mss, 'MSS') else mss.mss())
     mons = sct.monitors
     m = mons[mon] if 0 < mon < len(mons) else mons[1]
     shot = sct.grab(m)
@@ -688,7 +688,7 @@ def ensure_cert():
     return cert, key
 
 # ---------------------------------------------------------------- web
-PUBLIC = ("/manifest.json", "/sw.js", "/static/icon", "/static/style.css", "/static/config.js", "/trust")
+PUBLIC = ("/manifest.json", "/sw.js", "/static/icon", "/static/style.css", "/static/config.js", "/trust", "/show-window")
 
 def is_local(request):
     return request.remote in ("127.0.0.1", "::1")
@@ -811,23 +811,39 @@ async def handle_msg(d):
         return {"t": "pong", "ts": d.get("ts")}
     return None
 
+CLIENTS = set()           # celulares conectados agora (mostrado na janela)
+UI_QUEUE = None           # fila de pedidos para a janela ("show", "quit")
+
+async def show_window(request):
+    """Outra cópia do PC Remote foi aberta: em vez de abrir de novo, mostra a janela desta."""
+    if not is_local(request):
+        return web.Response(status=403)
+    if UI_QUEUE is not None:
+        UI_QUEUE.put("show")
+        return web.Response(text="ok")
+    return web.Response(status=404, text="sem janela")
+
 async def ws_handler(request):
     ws = web.WebSocketResponse(heartbeat=20, max_msg_size=4 * 1024 * 1024)
     await ws.prepare(request)
-    await ws.send_json({"t": "hello", "host": socket.gethostname()})
-    async for msg in ws:
-        if msg.type != WSMsgType.TEXT:
-            continue
-        try:
-            d = json.loads(msg.data)
-            r = await handle_msg(d)
-            if r:
-                await ws.send_json(r)
-        except Exception as e:
+    CLIENTS.add(ws)
+    try:
+        await ws.send_json({"t": "hello", "host": socket.gethostname()})
+        async for msg in ws:
+            if msg.type != WSMsgType.TEXT:
+                continue
             try:
-                await ws.send_json({"t": "error", "msg": str(e)})
-            except Exception:
-                pass
+                d = json.loads(msg.data)
+                r = await handle_msg(d)
+                if r:
+                    await ws.send_json(r)
+            except Exception as e:
+                try:
+                    await ws.send_json({"t": "error", "msg": str(e)})
+                except Exception:
+                    pass
+    finally:
+        CLIENTS.discard(ws)
     return ws
 
 async def mjpeg(request):
@@ -993,6 +1009,11 @@ async def api_clip_set(request):
     await run_blocking(clip_set, d.get("text", ""))
     return web.json_response({"ok": True})
 
+def pairing_links(ip):
+    """(link do app instalável no GitHub, link direto http). O código vai no '#', que não sai do celular."""
+    app_url = f"{CFG['pages_url']}#s=" + urllib.parse.quote(f"https://{ip}:{CFG['https_port']}", safe="") + f"&t={TOKEN}"
+    return app_url, f"http://{ip}:{CFG['http_port']}/?t={TOKEN}"
+
 def pair_urls():
     ips = lan_ips()
     ip = ips[0][1] if ips else "127.0.0.1"
@@ -1002,9 +1023,7 @@ async def pair(request):
     import qrcode
     import qrcode.image.svg
     ip, ips = pair_urls()
-    http_url = f"http://{ip}:{CFG['http_port']}/?t={TOKEN}"
-    # token vai no "#": não é enviado ao GitHub, só o app no celular lê
-    app_url = f"{CFG['pages_url']}#s=" + urllib.parse.quote(f"https://{ip}:{CFG['https_port']}", safe="") + f"&t={TOKEN}"
+    app_url, http_url = pairing_links(ip)
     def svg(url):
         img = qrcode.make(url, image_factory=qrcode.image.svg.SvgPathImage, box_size=12)
         return img.to_string(encoding="unicode")
@@ -1031,6 +1050,7 @@ def build_app():
     r = app.router
     r.add_get("/", index)
     r.add_get("/trust", trust)
+    r.add_get("/show-window", show_window)
     r.add_get("/manifest.json", manifest)
     r.add_get("/sw.js", sw)
     r.add_get("/pair", pair)
@@ -1118,40 +1138,168 @@ async def main(stop, started, open_browser=True):
     await stop.wait()
     await runner.cleanup()
 
-def run_tray(on_quit, startup):
-    """Ícone perto do relógio com o menu do PC Remote. Retorna False se não houver suporte."""
+def run_window(on_quit, startup):
+    """Janela do PC Remote (QR codes, status, iniciar com o Windows) + ícone perto do relógio.
+    Fechar a janela só esconde: o PC Remote continua rodando. Retorna False se não der para abrir janela."""
+    global UI_QUEUE
+    try:
+        import queue
+        import tkinter as tk
+        from PIL import ImageTk
+        import qrcode
+    except Exception as e:
+        print("Sem janela:", repr(e))
+        return False
     try:
         import pystray
-        img = Image.open(STATIC / "icon-192.png")
     except Exception:
-        return False
-    def quit_app(icon):
-        icon.stop()
-        on_quit()
-    menu = pystray.Menu(
-        pystray.MenuItem("Conectar celular (QR code)", lambda: webbrowser.open(PAIR_URL()), default=True),
-        pystray.MenuItem("Iniciar com o Windows", lambda: set_autostart(not CFG.get("autostart")),
-                         checked=lambda item: bool(CFG.get("autostart"))),
-        pystray.MenuItem("Abrir pasta de dados", lambda: os.startfile(DATA)),
-        pystray.Menu.SEPARATOR,
-        pystray.MenuItem("Sair (desligar o PC Remote)", quit_app),
-    )
-    icon = pystray.Icon("PCRemote", img, "PC Remote - rodando", menu)
-    def setup(i):
-        i.visible = True
-        if not startup:
+        pystray = None
+    UI_QUEUE = queue.Queue()
+    BG, FG, MUTED, GREEN, CARD, BTN = "#121417", "#e8eaed", "#9aa3ad", "#66bb6a", "#1e2227", "#2b3138"
+    F = "Segoe UI"
+    root = tk.Tk()
+    root.title("PC Remote")
+    root.configure(bg=BG)
+    root.resizable(False, False)
+    try:
+        root.iconbitmap(default=str(STATIC / "icon.ico"))
+    except Exception:
+        pass
+    ip, _ = pair_urls()
+    app_url, http_url = pairing_links(ip)
+    try:
+        dpi = max(1.0, root.winfo_fpixels("1i") / 96)  # telas com zoom (125%, 150%...)
+    except Exception:
+        dpi = 1.0
+
+    def qr_photo(data, size=int(200 * dpi)):
+        q = qrcode.QRCode(border=2, box_size=10)
+        q.add_data(data)
+        q.make(fit=True)
+        img = q.make_image(fill_color="black", back_color="white")
+        img = img.get_image() if hasattr(img, "get_image") else getattr(img, "_img", img)
+        return ImageTk.PhotoImage(img.convert("RGB").resize((size, size), Image.NEAREST))
+
+    tk.Label(root, text="✔  PC Remote está rodando", fg=GREEN, bg=BG, font=(F, 17, "bold")).pack(pady=(18, 2))
+    status = tk.Label(root, text="", fg=MUTED, bg=BG, font=(F, 11))
+    status.pack()
+    cards = tk.Frame(root, bg=BG)
+    cards.pack(padx=18, pady=14)
+    photos = []
+    for col, (title, url, note) in enumerate([
+        ("App instalável (recomendado)", app_url,
+         "Escaneie com a câmera do celular ou pelo botão Escanear dentro do app. "
+         "Na 1ª vez toque em Autorizar este PC > Avançado > Continuar."),
+        ("Direto no navegador", http_url,
+         "Alternativa sem instalar nada. Funciona tudo, menos o microfone do navegador e gravar NFC."),
+    ]):
+        card = tk.Frame(cards, bg=CARD, padx=14, pady=12)
+        card.grid(row=0, column=col, padx=8, sticky="n")
+        tk.Label(card, text=title, fg=FG, bg=CARD, font=(F, 12, "bold")).pack()
+        ph = qr_photo(url)
+        photos.append(ph)
+        tk.Label(card, image=ph, bg=CARD).pack(pady=8)
+        tk.Label(card, text=note, fg=MUTED, bg=CARD, font=(F, 9), wraplength=int(250 * dpi), justify="center").pack()
+    tk.Label(root, text=f"Endereço deste PC: {ip}   •   o celular precisa estar no mesmo Wi-Fi",
+             fg=MUTED, bg=BG, font=(F, 10)).pack()
+
+    auto = tk.BooleanVar(value=bool(CFG.get("autostart")))
+    tk.Checkbutton(root, text="Iniciar com o Windows", variable=auto, command=lambda: set_autostart(auto.get()),
+                   fg=FG, bg=BG, selectcolor=CARD, activebackground=BG, activeforeground=FG,
+                   font=(F, 11)).pack(pady=(12, 4))
+    btns = tk.Frame(root, bg=BG)
+    btns.pack(pady=(4, 18))
+
+    icon = None
+    notified = [False]
+
+    def show():
+        root.deiconify()
+        root.lift()
+        root.attributes("-topmost", True)
+        root.after(300, lambda: root.attributes("-topmost", False))
+        root.focus_force()
+
+    def hide():
+        if icon is None:  # sem ícone na bandeja não teria como voltar: minimiza
+            root.iconify()
+            return
+        root.withdraw()
+        if not notified[0]:
+            notified[0] = True
             try:
-                i.notify("Clique no ícone para conectar o celular. Ele também inicia sozinho com o Windows.", "PC Remote está rodando")
+                icon.notify("Continua rodando. Clique no ícone do PC Remote perto do relógio para abrir de novo.", "PC Remote")
             except Exception:
                 pass
-    icon.run(setup=setup)
+
+    def quit_all():
+        if icon is not None:
+            try:
+                icon.stop()
+            except Exception:
+                pass
+        on_quit()
+        root.destroy()
+
+    def mkbtn(text, cmd, color=BTN):
+        return tk.Button(btns, text=text, command=cmd, fg=FG, bg=color, activebackground=color, activeforeground=FG,
+                         relief="flat", font=(F, 11), padx=16, pady=7, cursor="hand2")
+    mkbtn("Esconder (continua rodando)", hide).pack(side="left", padx=6)
+    mkbtn("Sair", quit_all, "#8e2424").pack(side="left", padx=6)
+    root.protocol("WM_DELETE_WINDOW", hide)
+
+    if pystray is not None:
+        try:
+            menu = pystray.Menu(
+                pystray.MenuItem("Abrir PC Remote", lambda: UI_QUEUE.put("show"), default=True),
+                pystray.MenuItem("Iniciar com o Windows", lambda: UI_QUEUE.put("autostart"),
+                                 checked=lambda item: bool(CFG.get("autostart"))),
+                pystray.MenuItem("Abrir pasta de dados", lambda: os.startfile(DATA)),
+                pystray.Menu.SEPARATOR,
+                pystray.MenuItem("Sair (desligar o PC Remote)", lambda: UI_QUEUE.put("quit")),
+            )
+            icon = pystray.Icon("PCRemote", Image.open(STATIC / "icon-192.png"), "PC Remote - rodando", menu)
+            icon.run_detached()
+        except Exception as e:
+            print("Sem ícone na bandeja:", repr(e))
+            icon = None
+
+    def tick():
+        n = len(CLIENTS)
+        if n:
+            status.config(text=f"Celular conectado ({n})", fg=GREEN)
+        else:
+            status.config(text="Nenhum celular conectado ainda: escaneie um QR code abaixo", fg=MUTED)
+        try:
+            while True:
+                m = UI_QUEUE.get_nowait()
+                if m == "show":
+                    show()
+                elif m == "autostart":
+                    set_autostart(not CFG.get("autostart"))
+                    auto.set(bool(CFG.get("autostart")))
+                elif m == "quit":
+                    quit_all()
+                    return
+        except queue.Empty:
+            pass
+        root.after(400, tick)
+
+    if startup:  # iniciou com o Windows: fica só no ícone perto do relógio
+        root.withdraw()
+    tick()
+    root.mainloop()
     return True
 
 def run():
     startup = "--startup" in sys.argv
-    if already_running():  # já está aberto: só mostra o QR code
+    if already_running():  # já está aberto: mostra a janela dele
         if not startup:
-            webbrowser.open(PAIR_URL())
+            try:
+                import urllib.request
+                urllib.request.urlopen(f"http://127.0.0.1:{CFG['http_port']}/show-window", timeout=2).read()
+            except Exception:  # versão antiga sem janela
+                webbrowser.open(PAIR_URL())
         return
     # .exe: liga o início automático na primeira vez e atualiza o caminho se o arquivo mudou de lugar
     CFG.setdefault("autostart", bool(getattr(sys, "frozen", False)))
@@ -1159,17 +1307,20 @@ def run():
         set_autostart(True)
     loop = asyncio.new_event_loop()
     stop, started = asyncio.Event(), threading.Event()
+    console = "--console" in sys.argv
     def serve():
         asyncio.set_event_loop(loop)
         try:
-            loop.run_until_complete(main(stop, started, open_browser=not startup and "--no-browser" not in sys.argv))
+            loop.run_until_complete(main(stop, started, open_browser=False))
         except Exception as e:
             print("Erro no servidor:", repr(e))
             started.set()
     t = threading.Thread(target=serve, daemon=True)
     t.start()
     started.wait(20)
-    if "--console" in sys.argv or not run_tray(lambda: loop.call_soon_threadsafe(stop.set), startup):
+    if console or not run_window(lambda: loop.call_soon_threadsafe(stop.set), startup):
+        if not console and not startup:
+            webbrowser.open(PAIR_URL())
         print("  Pressione Ctrl+C para desligar o servidor.")
         try:
             while t.is_alive():

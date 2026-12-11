@@ -16,7 +16,7 @@ Os dois também estão na página do app: **https://heitorcab21.github.io/pc-rem
 
 1. No PC, baixe e abra o **PCRemote.exe**. Se aparecer "O Windows protegeu o computador", clique em **Mais informações → Executar assim mesmo**.
 2. Quando o Firewall do Windows perguntar, clique em **Permitir**.
-3. O PC Remote vira um **ícone perto do relógio** e passa a **iniciar sozinho com o Windows**. Abre no PC uma página com **QR codes** (para abrir de novo, clique no ícone). Com o celular no **mesmo Wi-Fi**, escaneie o QR **"App instalável"** com a câmera do celular, ou abra o app e toque em **📷 Escanear QR code do PC** (a câmera abre dentro do app).
+3. Abre a **janela do PC Remote** com os **QR codes** e o aviso "PC Remote está rodando" (mostra também quando o celular conecta). Fechar a janela só esconde: ele continua rodando como **ícone perto do relógio** e passa a **iniciar sozinho com o Windows**. Com o celular no **mesmo Wi-Fi**, escaneie o QR **"App instalável"** com a câmera do celular, ou abra o app e toque em **📷 Escanear QR code do PC** (a câmera abre dentro do app).
 4. No celular, toque em **Autorizar este PC** e, no aviso do navegador, escolha **Avançado → Continuar** (o certificado é do seu próprio PC). Se o Chrome pedir acesso à rede local, toque em **Permitir**.
 5. Toque em ⚙ → **Instalar** (ou menu ⋮ → **Instalar app**) para ficar na tela inicial.
 
@@ -54,6 +54,6 @@ Dica: **segure qualquer botão** para adicioná-lo às ações rápidas, gravar 
 O endereço tem um código secreto (`?t=...`), guardado em `PCRemote-dados/config.json` (ao lado do .exe) ou `data/config.json` (rodando pelo código). Só quem tem esse código controla o PC. Para trocar o código, apague esse `config.json` e reinicie (vai precisar escanear o QR de novo).
 
 ## Iniciar junto com o Windows
-O `PCRemote.exe` já se configura para iniciar com o Windows na primeira vez que você abre. Para desligar, clique com o botão direito no ícone do PC Remote perto do relógio → **Iniciar com o Windows**. No mesmo menu: **Conectar celular (QR code)** e **Sair**.
+O `PCRemote.exe` já se configura para iniciar com o Windows na primeira vez que você abre. Para desligar, clique com o botão direito no ícone do PC Remote perto do relógio → **Iniciar com o Windows**. Também dá para desmarcar **Iniciar com o Windows** na própria janela. No menu do ícone: **Abrir PC Remote** e **Sair**.
 
 Se mudar o `PCRemote.exe` de pasta, abra-o uma vez pelo novo lugar para atualizar o início automático.

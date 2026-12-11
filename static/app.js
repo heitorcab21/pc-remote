@@ -18,7 +18,7 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('pcr.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { localStorage.setItem('pcr.' + k, JSON.stringify(v)); },
 };
-const settings = Object.assign({ sens: 1.6, accel: 0.8, scroll: 1.0, natural: false, vibrate: true, tapClick: true,
+const settings = Object.assign({ sens: 1.6, accel: 0.8, scroll: 1.0, natural: false, vibrate: true, tapClick: true, autoFull: true,
   mirrorQ: 'med', mirrorFps: 12 }, store.get('settings', {}));
 const saveSettings = () => store.set('settings', settings);
 const buzz = (ms = 12) => { if (settings.vibrate && navigator.vibrate) navigator.vibrate(ms); };
@@ -173,6 +173,7 @@ function go(id, push = true) {
   if (cleanup) { try { cleanup(); } catch { } cleanup = null; }
   current = id;
   view.className = ''; view.innerHTML = ''; view.scrollTop = 0;
+  document.body.classList.remove('fullview');
   $('#back').style.visibility = id === 'home' ? 'hidden' : 'visible';
   if (push) history.pushState({ id }, '', '#' + id);
   if (id === 'home') return renderHome();
@@ -385,11 +386,31 @@ function actionBuilder(initial = 'key:') {
   return { el: h('div', { class: 'stack' }, sel, h('div', { class: 'row' }, inp, test)), value };
 }
 
+// ============================================================ TELA CHEIA / CELULAR DEITADO
+let autoFull = false;
+const isLandscape = () => matchMedia('(orientation: landscape) and (max-height: 560px)').matches;
+async function toggleFullscreen() {
+  try {
+    if (document.fullscreenElement) { autoFull = false; await document.exitFullscreen(); }
+    else { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); }
+  } catch { toast('Tela cheia não disponível aqui', true); }
+}
+// com o celular deitado, o primeiro toque entra em tela cheia: some a barra do Chrome
+// (a que mostra "heitorcab21.github.io") e a barra de status. Dá para desligar em Configurações.
+function autoFullscreen() {
+  if (!settings.autoFull || !isLandscape() || document.fullscreenElement || !document.documentElement.requestFullscreen) return;
+  document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => { autoFull = true; }).catch(() => { });
+}
+document.addEventListener('touchend', autoFullscreen, { passive: true, capture: true });
+matchMedia('(orientation: portrait)').addEventListener('change', (e) => {
+  if (e.matches && autoFull && document.fullscreenElement) { autoFull = false; document.exitFullscreen().catch(() => { }); }
+});
+
 // ============================================================ TRACKPAD
 function viewTrackpad() {
   view.className = 'full';
   const pad = h('div', { id: 'pad' }, h('div', { class: 'hint', html: '1 dedo: mover · toque: clique<br>2 dedos: rolar · toque com 2: botão direito<br>toque duplo e segure: arrastar · 3 dedos: meio' }));
-  const strip = h('div', { id: 'scrollStrip' }, '⇕ rolar');
+  const strip = h('div', { id: 'scrollStrip' }, '⇕');
   const mb = (label, b) => {
     const el = h('button', { class: 'btn' }, label);
     el.addEventListener('pointerdown', (e) => { e.preventDefault(); buzz(); send({ t: 'down', b }); el.classList.add('on'); });
@@ -402,12 +423,19 @@ function viewTrackpad() {
   const lockBtn = h('button', { class: 'btn', onclick: () => {
     dragLock = !dragLock; send({ t: dragLock ? 'down' : 'up', b: 'left' }); lockBtn.classList.toggle('on', dragLock); buzz();
   } }, '✊ Segurar');
-  view.append(h('div', { class: 'pad-wrap' }, pad, strip),
-    h('div', { class: 'mouse-btns' }, mb('Esquerdo', 'left'), mb('Meio', 'middle'), mb('Direito', 'right')),
-    h('div', { class: 'mouse-tools' }, lockBtn,
-      h('button', { class: 'btn', onclick: () => act('mouse:double') }, 'Duplo clique'),
-      h('button', { class: 'btn', onclick: () => toggleKb() }, '⌨ Teclado'),
-      h('button', { class: 'btn', onclick: () => go('settings') }, '⚙ Sensib.')));
+  lockBtn.className = 'tool'; lockBtn.title = 'Segurar botão esquerdo (arrastar)'; lockBtn.textContent = '✊';
+  const tool = (txt, title, fn, cls = '') => h('button', { class: 'tool ' + cls, title, onclick: fn }, txt);
+  // área de deslizar ocupa a tela toda; botões do mouse juntos no canto inferior direito
+  view.append(h('div', { class: 'pad-wrap' }, pad, strip,
+    h('div', { class: 'pad-tools' },
+      tool('←', 'Voltar', () => history.back(), 'only-land'),
+      lockBtn,
+      tool('2×', 'Duplo clique', () => act('mouse:double')),
+      tool('⌨', 'Teclado', () => toggleKb()),
+      tool('⛶', 'Tela cheia', () => toggleFullscreen()),
+      tool('⚙', 'Sensibilidade', () => go('settings'))),
+    h('div', { class: 'mouse-cluster' }, mb('Esq.', 'left'), mb('Meio', 'middle'), mb('Dir.', 'right'))));
+  document.body.classList.add('fullview');
 
   // acumula movimento e envia 1x por frame
   let ax = 0, ay = 0, sAcc = 0, raf = 0;
@@ -524,7 +552,7 @@ function toggleKb(show) {
   const bar = $('#kbBar');
   const on = show ?? bar.classList.contains('hidden');
   bar.classList.toggle('hidden', !on);
-  view.style.paddingBottom = on ? '130px' : '';
+  view.style.paddingBottom = on ? (isLandscape() ? '64px' : '130px') : '';
   if (on) { $('#globalKb').focus(); refreshMods(); }
 }
 
@@ -539,12 +567,15 @@ function viewMirror() {
   let zoom = 1;
   const zoomBtn = h('button', { class: 'secondary', onclick: () => { zoom = zoom >= 3 ? 1 : zoom + 1; img.style.width = zoom * 100 + '%'; zoomBtn.textContent = `🔍 ${zoom}x`; } }, '🔍 1x');
   const fsBtn = h('button', { class: 'secondary', onclick: async () => {
-    try { if (!document.fullscreenElement) { await document.documentElement.requestFullscreen(); await screen.orientation.lock('landscape').catch(() => { }); } else await document.exitFullscreen(); } catch { }
+    try { if (!document.fullscreenElement) { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation.lock('landscape').catch(() => { }); } else { autoFull = false; await document.exitFullscreen(); } } catch { }
   } }, '⛶');
   const img = h('img', { id: 'mirrorImg', alt: 'Tela do PC', draggable: 'false' });
   const box = h('div', { id: 'mirrorBox' }, img);
-  view.append(h('div', { class: 'mirror-tools' }, monSel, qSel, modeSel, zoomBtn, fsBtn,
+  view.append(h('div', { class: 'mirror-tools' }, h('button', { class: 'secondary only-land', onclick: () => history.back() }, '←'),
+    monSel, qSel, modeSel, zoomBtn, fsBtn,
     h('button', { class: 'secondary', onclick: () => toggleKb() }, '⌨')), box);
+  document.body.classList.add('fullview');
+
   const Q = { low: [640, 40, 8], med: [1000, 55, 12], high: [1400, 70, 15], max: [1920, 82, 20] };
   const start = () => {
     const [w, q, fps] = Q[qSel.value];
@@ -865,7 +896,8 @@ function renderSettings() {
   view.append(
     h('h2', {}, 'Mouse'), h('div', { class: 'stack' },
       slider('Sensibilidade', 'sens', 0.5, 4, 0.1), slider('Aceleração', 'accel', 0, 2, 0.1), slider('Velocidade da rolagem', 'scroll', 0.2, 3, 0.1),
-      check('Rolagem natural (invertida)', 'natural'), check('Toque no trackpad = clique', 'tapClick')),
+      check('Rolagem natural (invertida)', 'natural'), check('Toque no trackpad = clique', 'tapClick'),
+      check('Celular deitado: tela cheia automática (esconde a barra do navegador)', 'autoFull')),
     h('h2', {}, 'Geral'), h('div', { class: 'stack' }, check('Vibrar ao tocar', 'vibrate')),
     h('h2', {}, 'Instalar / atalhos'),
     h('div', { class: 'stack' },
