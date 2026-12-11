@@ -289,3 +289,15 @@ label.check input { width: 22px; height: 22px; accent-color: var(--accent); }
 #kbBar [data-mod] { touch-action: none; }
 #kbBar .btn.hold { background: #f9a825; color: #000; }
 #kbAltTab .two { font-size: 11px; line-height: 1.1; font-weight: 600; }
+
+/* botão de tela cheia: azul claro com texto fora dela; "Sair da tela cheia" dentro */
+.tool.fs-tool { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; line-height: 1.05;
+  background: #4fc3f7; color: #00243a; border-color: #81d4fa; font-weight: 700; font-size: 17px; padding: 3px 2px; }
+.tool.fs-tool small { font-size: 9.5px; font-weight: 700; }
+.tool.fs-tool.fs-on { background: rgba(36,42,49,.95); color: var(--text); border-color: var(--line); }
+.tool.fs-tool.fs-on small { font-size: 10px; }
+.pad-tools .fs-tool { width: 58px; min-height: 52px; }
+@media (orientation: landscape) and (max-height: 560px) {
+  .pad-tools .tool.fs-tool { width: 54px; flex: 0 0 auto; min-height: 54px; }
+  .pad-tools .tool.fs-tool.fs-on { min-height: 64px; }
+}

@@ -467,13 +467,15 @@ function viewTrackpad() {
     h('div', { class: 'hint', html: '1 dedo: mover · toque: clique<br>2 dedos: rolar · toque com 2: botão direito<br>toque duplo e segure: arrastar · 3 dedos: meio<br>pinça (abrir/fechar 2 dedos): zoom' })));
   const updMsg = () => {
     const portrait = matchMedia('(orientation: portrait)').matches, full = !!document.fullscreenElement;
-    const lines = [];
-    if (!full) lines.push('⛶ Toque aqui para tela cheia');
-    if (portrait) lines.push('↻ Dá para usar com o celular deitado');
-    padMsg.innerHTML = lines.join('<br>');
-    padMsg.classList.toggle('hidden', !lines.length);
-    padMsg.disabled = full;
+    // no centro só o lembrete de que dá para deitar o celular; a tela cheia fica no botão da lateral
+    padMsg.innerHTML = '↻ Dá para usar com o celular deitado';
+    padMsg.classList.toggle('hidden', !portrait);
+    padMsg.disabled = true;
+    fsBtn.classList.toggle('fs-on', full);
+    fsBtn.innerHTML = full ? '<small>Sair da tela cheia</small>' : '⛶<small>Tela cheia</small>';
+    fsBtn.title = full ? 'Sair da tela cheia' : 'Tela cheia';
   };
+  const fsBtn = h('button', { class: 'tool fs-tool', onclick: () => toggleFullscreen() });
   updMsg();
   const msgEvents = ['fullscreenchange', 'resize', 'orientationchange'];
   msgEvents.forEach((ev) => (ev === 'fullscreenchange' ? document : window).addEventListener(ev, updMsg));
@@ -486,20 +488,16 @@ function viewTrackpad() {
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     return el;
   };
-  let dragLock = false;
-  const lockBtn = h('button', { class: 'btn', onclick: () => {
-    dragLock = !dragLock; send({ t: dragLock ? 'down' : 'up', b: 'left' }); lockBtn.classList.toggle('on', dragLock); buzz();
-  } }, '✊ Segurar');
-  lockBtn.className = 'tool'; lockBtn.title = 'Segurar botão esquerdo (arrastar)'; lockBtn.textContent = '✊';
+  const dragLock = false;
   const tool = (txt, title, fn, cls = '') => h('button', { class: 'tool ' + cls, title, onclick: fn }, txt);
   // área de deslizar ocupa a tela toda; botões do mouse juntos no canto inferior direito
   view.append(h('div', { class: 'pad-wrap' }, pad, strip,
     h('div', { class: 'pad-tools' },
       tool('←', 'Voltar', () => history.back(), 'only-land'),
-      lockBtn,
+      tool('✂', 'Print: recortar a tela (Win+Shift+S)', () => { buzz(); send({ t: 'key', k: 'win+shift+s' }); }, 'print-tool'),
       tool('2×', 'Duplo clique', () => act('mouse:double')),
       tool('⌨', 'Abrir o teclado do celular', () => { const ta = $('#globalKb'); document.activeElement === ta ? ta.blur() : ta.focus(); }),
-      tool('⛶', 'Tela cheia', () => toggleFullscreen()),
+      fsBtn,
       tool('⚙', 'Sensibilidade', () => go('settings'))),
     h('div', { class: 'mouse-cluster' }, mb('Esq.', 'left'), mb('Meio', 'middle'), mb('Dir.', 'right'))));
   document.body.classList.add('fullview');
