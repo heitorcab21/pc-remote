@@ -1668,6 +1668,28 @@ def run_window(on_quit, startup):
     root.mainloop()
     return True
 
+def keep_alive_in_background():
+    """Windows 11 pode "economizar energia" de programas escondidos/minimizados (EcoQoS), deixando-os lentos.
+    Aqui o PC Remote pede para nunca ser desacelerado e impede o PC de dormir enquanto um celular está conectado."""
+    try:
+        class PPTS(ctypes.Structure):
+            _fields_ = [("Version", ctypes.c_ulong), ("ControlMask", ctypes.c_ulong), ("StateMask", ctypes.c_ulong)]
+        st = PPTS(1, 0x1 | 0x4, 0)   # velocidade de execução + resolução do timer: nunca economizar
+        k32 = ctypes.windll.kernel32
+        k32.SetProcessInformation(k32.GetCurrentProcess(), 4, ctypes.byref(st), ctypes.sizeof(st))
+        k32.SetPriorityClass(k32.GetCurrentProcess(), 0x8000)   # prioridade acima do normal
+    except Exception as e:
+        print("Sem ajuste de energia:", repr(e))
+    def awake():
+        while True:
+            try:
+                if CLIENTS:
+                    ctypes.windll.kernel32.SetThreadExecutionState(0x00000001)   # ES_SYSTEM_REQUIRED: não dormir agora
+            except Exception:
+                pass
+            time.sleep(30)
+    threading.Thread(target=awake, daemon=True).start()
+
 def run():
     startup = "--startup" in sys.argv
     if "--after-update" in sys.argv:          # versão nova aberta pelo atualizador
@@ -1695,6 +1717,7 @@ def run():
     CFG.setdefault("autostart", bool(getattr(sys, "frozen", False)))
     if CFG["autostart"]:
         set_autostart(True)
+    keep_alive_in_background()
     loop = asyncio.new_event_loop()
     stop, started = asyncio.Event(), threading.Event()
     console = "--console" in sys.argv

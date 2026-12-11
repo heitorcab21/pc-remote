@@ -402,3 +402,20 @@ label.check input { width: 22px; height: 22px; accent-color: var(--accent); }
 
 #kbCad .two { font-size: 10px; line-height: 1.1; font-weight: 600; }
 #kbCad { padding: 0 5px; }
+
+/* na tela Mouse e teclado: sem ⌨ e ⚙ no alto (já existem na tela); bolinha de conexão no canto direito, maior */
+body.fullview #kbBtn, body.fullview #settingsBtn { display: none; }
+body.fullview #status { margin-left: auto; margin-right: 6px; }
+#status { width: 12px; height: 12px; }
+#qrBtn.hidden { display: none; }
+/* botão de sair da tela cheia mais curto em telas estreitas (não come o título) */
+#fsExitBtn .fs-short { display: none; }
+@media (max-width: 520px) { #fsExitBtn { padding: 6px 10px; font-size: 12.5px; } #fsExitBtn .fs-long { display: none; } #fsExitBtn .fs-short { display: inline; } }
+/* traço entre as teclas e a caixa de texto (deitado): mais grosso e escuro */
+@media (orientation: landscape) and (max-height: 560px) {
+  #kbBar.typing .kb-row { border-right: 3px solid #3d454e; }
+}
+/* em pé: faixa de baixo uns 4px mais para dentro dos dois lados */
+@media not ((orientation: landscape) and (max-height: 560px)) {
+  #kbBar { padding-left: calc(var(--kb-pad, 6px) + 4px); padding-right: calc(var(--kb-pad, 6px) + 4px); }
+}

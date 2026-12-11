@@ -218,6 +218,7 @@ function updFsExit() {
   b.classList.toggle('hidden', !document.fullscreenElement || document.body.classList.contains('fullview'));
 }
 document.addEventListener('fullscreenchange', updFsExit);
+$('#qrBtn').onclick = () => scanQR();
 $('#fsExitBtn').onclick = () => { buzz(); document.exitFullscreen?.().catch(() => { }); };
 function go(id, push = true) {
   if (cleanup) { try { cleanup(); } catch { } cleanup = null; }
@@ -225,8 +226,9 @@ function go(id, push = true) {
   view.className = ''; view.innerHTML = ''; view.scrollTop = 0;
   document.body.classList.remove('fullview');
   if (kbDock) dockKb(false);
-  $('#back').style.visibility = id === 'home' ? 'hidden' : 'visible';
+  $('#back').style.display = id === 'home' ? 'none' : '';   // na tela inicial não ocupa espaço (sobra para o título)
   setTimeout(updFsExit, 0);
+  $('#qrBtn').classList.toggle('hidden', !(id === 'home' && HOSTED));
   if (push) history.pushState({ id }, '', '#' + id);
   if (id === 'home') return renderHome();
   if (id === 'settings') return renderSettings();
