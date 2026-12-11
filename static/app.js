@@ -464,7 +464,7 @@ function viewTrackpad() {
   view.className = 'full';
   const padMsg = h('button', { class: 'pad-msg', onclick: (e) => { e.stopPropagation(); toggleFullscreen(); } });
   const pad = h('div', { id: 'pad' }, h('div', { class: 'pad-center' }, padMsg,
-    h('div', { class: 'hint', html: '1 dedo: mover · toque: clique<br>2 dedos: rolar · toque com 2: botão direito<br>toque duplo e segure: arrastar · 3 dedos: meio<br>pinça (abrir/fechar 2 dedos): zoom' })));
+    h('div', { class: 'hint', html: '1 dedo: mover · toque: clique · 2 toques: clique duplo<br>2 dedos: rolar · toque com 2: botão direito<br>toque duplo e segure: arrastar · 3 dedos: meio<br>pinça (abrir/fechar 2 dedos): zoom' })));
   const updMsg = () => {
     const portrait = matchMedia('(orientation: portrait)').matches, full = !!document.fullscreenElement;
     // no centro só o lembrete de que dá para deitar o celular; a tela cheia fica no botão da lateral
@@ -506,9 +506,9 @@ function viewTrackpad() {
   // área de deslizar ocupa a tela toda; botões do mouse juntos no canto inferior direito
   view.append(h('div', { class: 'pad-wrap' }, pad, strip,
     h('div', { class: 'pad-tools' },
-      tool('←', 'Voltar', () => history.back(), 'only-land'),
-      tool('✂', 'Print: recortar a tela (Win+Shift+S)', () => { buzz(); send({ t: 'key', k: 'win+shift+s' }); }, 'print-tool'),
-      tool('2×', 'Duplo clique', () => act('mouse:double')),
+      h('button', { class: 'tool menu-tool only-land', title: 'Voltar ao menu', onclick: () => go('home') },
+        h('span', { html: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" d="M20 12H5m6-7-7 7 7 7"/></svg>' }), h('small', {}, 'Menu')),
+      tool(h('span', { html: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M9 4h6l1.6 2H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h3.4zm3 4.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zm0 2a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z"/></svg>' }), 'Print: recortar a tela (Win+Shift+S)', () => { buzz(); send({ t: 'key', k: 'win+shift+s' }); }, 'print-tool'),
       tool('⌨', 'Abrir o teclado do celular', () => { const ta = $('#globalKb'); document.activeElement === ta ? ta.blur() : ta.focus(); }),
       fsBtn,
       tool('⚙', 'Sensibilidade', () => go('settings'))),
