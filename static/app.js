@@ -468,7 +468,9 @@ function viewTrackpad() {
   const updMsg = () => {
     const portrait = matchMedia('(orientation: portrait)').matches, full = !!document.fullscreenElement;
     // no centro só o lembrete de que dá para deitar o celular; a tela cheia fica no botão da lateral
-    padMsg.innerHTML = '↻ Dá para usar com o celular deitado';
+    padMsg.innerHTML = '<svg viewBox="0 0 24 24" width="34" height="34" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5"/></svg>';
+    padMsg.title = 'Dá para girar o celular e usar deitado'; padMsg.setAttribute('aria-label', padMsg.title);
+    padMsg.classList.add('icon-only');
     padMsg.classList.toggle('hidden', !portrait);
     padMsg.disabled = true;
     fsBtn.classList.toggle('fs-on', full);

@@ -330,3 +330,5 @@ label.check input { width: 22px; height: 22px; accent-color: var(--accent); }
   .pad-tools .tool.fs-tool { min-height: 48px; }
   .pad-tools .tool.fs-tool.fs-on { min-height: 56px; }
 }
+
+.pad-msg.icon-only { padding: 8px 10px; line-height: 0; border-radius: 14px; opacity: .85; }
