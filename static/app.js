@@ -135,6 +135,7 @@ function attachLive(ta) {
   reset();
   ta.addEventListener('compositionstart', () => composing = true);
   ta.addEventListener('compositionend', () => { composing = false; setTimeout(handle, 0); });
+  ta.setAttribute('autocorrect', 'off');
   ta.addEventListener('focus', () => setTimeout(() => { if (!ta.value.startsWith(SENT)) reset(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 0));
   ta.addEventListener('keydown', (e) => {
     const special = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Escape: 'esc', Tab: 'tab', Delete: 'delete', Home: 'home', End: 'end' };
@@ -159,7 +160,7 @@ function attachLive(ta) {
     prev = v;
     if (!composing && (v.length > 40 || !v.startsWith(SENT) || v.endsWith('\n'))) reset();
   }
-  ta.addEventListener('input', () => { if (!composing) handle(); });
+  ta.addEventListener('input', handle);
   return reset;
 }
 
@@ -552,9 +553,14 @@ function toggleKb(show) {
   const bar = $('#kbBar');
   const on = show ?? bar.classList.contains('hidden');
   bar.classList.toggle('hidden', !on);
-  view.style.paddingBottom = on ? (isLandscape() ? '64px' : '130px') : '';
+  fitKbBar();
   if (on) { $('#globalKb').focus(); refreshMods(); }
 }
+function fitKbBar() {
+  const bar = $('#kbBar');
+  view.style.paddingBottom = bar.classList.contains('hidden') ? '' : bar.offsetHeight + 'px';
+}
+new ResizeObserver(fitKbBar).observe($('#kbBar'));
 
 // ============================================================ DUPLICAÇÃO DE TELA
 function viewMirror() {

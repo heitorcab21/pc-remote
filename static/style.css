@@ -75,7 +75,7 @@ h2 button { background: none; border: 0; color: var(--accent2); font-size: 13px;
 #pad { position: absolute; inset: 0; border-radius: 18px; background: radial-gradient(circle at 45% 40%, #232930, #171a1f);
   border: 1px solid var(--line); touch-action: none; display: flex; align-items: center; justify-content: center; }
 #pad .hint { color: #4b545e; text-align: center; font-size: 13px; line-height: 1.6; pointer-events: none; padding: 0 70px 90px 10px; }
-#scrollStrip { position: absolute; right: 8px; top: 64px; bottom: calc(var(--mb-h) + 22px); width: 38px; border-radius: 14px;
+#scrollStrip { position: absolute; right: 8px; top: 64px; bottom: calc(var(--mb-h) + 22px); width: 46px; border-radius: 14px;
   background: rgba(255,255,255,.04); border: 1px dashed #3a424b; touch-action: none; display: flex; align-items: center;
   justify-content: center; color: #5b6570; font-size: 18px; }
 .pad-wrap { --mb-h: 66px; }
@@ -203,12 +203,12 @@ label.check input { width: 22px; height: 22px; accent-color: var(--accent); }
   .grid { gap: 6px; }
   .tiles { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); }
   .tile { padding: 8px 4px 6px; } .tile .ic { font-size: 24px; }
-  .pad-wrap { margin: 6px; --mb-h: 58px; }
-  #scrollStrip { top: 8px; }
-  .pad-tools { flex-direction: column; flex-wrap: nowrap; max-width: none; }
-  .tool { width: 40px; height: 40px; }
-  #pad .hint { padding: 0 90px 0 60px; }
-  .mouse-cluster { width: min(40vw, 320px); }
+  .pad-wrap { margin: 6px 6px 4px; --mb-h: 70px; }
+  #scrollStrip { top: 8px; width: 54px; }
+  .pad-tools { flex-direction: column; flex-wrap: nowrap; max-width: none; bottom: 8px; }
+  .tool { width: 48px; height: auto; flex: 0 1 48px; min-height: 34px; font-size: 20px; }
+  #pad .hint { padding: 0 100px 0 66px; }
+  .mouse-cluster { width: min(34vw, 270px); }
   .mirror-tools { padding: 4px 6px; gap: 4px; flex-wrap: nowrap; overflow-x: auto; }
   .mirror-tools select, .mirror-tools button { padding: 5px 8px; flex: 0 0 auto; }
   #kbBar { flex-direction: row; align-items: center; padding: 4px; gap: 6px; }
