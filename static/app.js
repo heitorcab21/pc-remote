@@ -116,23 +116,37 @@ const keyPress = (k) => { buzz(8); send({ t: 'key', k }); };
 const mods = { ctrl: 0, alt: 0, shift: 0, win: 0 }; // 0=off 1=uma vez 2=travado
 const modButtons = new Set();
 const modLabel = { ctrl: 'Ctrl', alt: 'Alt', shift: 'Shift', win: 'Win' };
+const heldMods = new Set();   // teclas seguradas com o dedo (estão pressionadas de verdade no PC)
+let refocusKb = () => { };
 function modBtn(m) {
-  let last = 0;
+  let last = 0, holdT = null, held = false, wasTyping = false;
   const b = h('button', { class: 'btn sm', onclick: () => {
+    if (held) { held = false; return; }          // foi segurada: não vira toque
     const now = Date.now();
     mods[m] = mods[m] === 0 ? 1 : (mods[m] === 1 && now - last < 400) ? 2 : 0;
     last = now; buzz(); refreshMods();
   } }, modLabel[m]);
+  b.addEventListener('pointerdown', () => {
+    held = false; wasTyping = document.activeElement === $('#globalKb');
+    holdT = setTimeout(() => { held = true; heldMods.add(m); send({ t: 'kd', k: m }); buzz(20); refreshMods(); }, 260);
+  });
+  const up = () => {
+    clearTimeout(holdT);
+    if (heldMods.has(m)) { send({ t: 'ku', k: m }); heldMods.delete(m); refreshMods(); if (wasTyping) refocusKb(); }
+  };
+  b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
+  b.addEventListener('contextmenu', (e) => e.preventDefault());
   b.dataset.mod = m; modButtons.add(b); return b;
 }
 function refreshMods() {
   for (const b of modButtons) {
     if (!b.isConnected) { modButtons.delete(b); continue; }
     const v = mods[b.dataset.mod];
-    b.classList.toggle('on', v === 1); b.classList.toggle('lock', v === 2);
+    b.classList.toggle('on', v === 1); b.classList.toggle('lock', v === 2); b.classList.toggle('hold', heldMods.has(b.dataset.mod));
   }
 }
-const activeMods = () => Object.keys(mods).filter((m) => mods[m]);
+// teclas seguradas já estão pressionadas no PC: não entram de novo na combinação
+const activeMods = () => Object.keys(mods).filter((m) => mods[m] && !heldMods.has(m));
 function consumeMods() { for (const m in mods) if (mods[m] === 1) mods[m] = 0; refreshMods(); }
 function pressWithMods(key) {
   const m = activeMods();
@@ -174,7 +188,11 @@ function attachLive(ta) {
     for (let k = 0; k < del; k++) send({ t: 'key', k: 'backspace' });
     if (ins) {
       const m = activeMods();
-      if (m.length && ins.length === 1 && m.some((x) => x !== 'shift')) {
+      if (heldMods.size && ins.length === 1 && [...heldMods].some((x) => x !== 'shift')) {
+        const c = ins.toLowerCase(); const key = /[a-z0-9]/.test(c) ? c : (CHAR_KEY[c] || null);
+        if (key) send({ t: 'key', k: [...m, key].join('+') }); else send({ t: 'text', s: ins });
+        if (m.length) consumeMods();
+      } else if (m.length && ins.length === 1 && m.some((x) => x !== 'shift')) {
         const c = ins.toLowerCase();
         const key = /[a-z0-9]/.test(c) ? c : (CHAR_KEY[c] || null);
         if (key) { send({ t: 'key', k: [...m, key].join('+') }); consumeMods(); }
@@ -245,7 +263,11 @@ function renderHome() {
     body.innerHTML = '';
     const list = remotes.filter((r) => (q || r.id !== 'trackpad') && (!q || (r.name + ' ' + r.cat).toLowerCase().includes(q)));
     const groups = {};
-    if (!q) { const f = list.filter((r) => favs.has(r.id)); if (f.length) groups['★ Favoritos'] = f; }
+    if (!q) {
+      const order = [...favs];
+      const f = list.filter((r) => favs.has(r.id)).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+      if (f.length) groups['★ Favoritos'] = f;
+    }
     for (const r of list) (groups[r.cat] = groups[r.cat] || []).push(r);
     for (const [cat, rs] of Object.entries(groups)) {
       body.append(h('h2', {}, cat), h('div', { class: 'tiles' }, rs.map(tile)));
@@ -665,7 +687,10 @@ function setupKbBar() {
   });
   micB.addEventListener('contextmenu', (e) => e.preventDefault());
   mic.listeners.add((lvl) => { if (lvl !== true) micB.classList.toggle('on', mic.on || mic.starting); });
+  refocusKb = () => ta.focus();
   $('#kbWin').addEventListener('pointerdown', (e) => { e.preventDefault(); noKb(); });
+  $('#kbAltTab').addEventListener('pointerdown', (e) => { e.preventDefault(); noKb(); });
+  $('#kbAltTab').onclick = () => { noKb(); buzz(); send({ t: 'key', k: 'ctrl+alt+tab' }); };
   $('#kbWin').onclick = () => { noKb(); buzz(); pressWithMods('win'); };
 }
 let kbDock = false;   // faixa de digitar fixa (trackpad)

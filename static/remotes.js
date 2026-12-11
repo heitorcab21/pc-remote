@@ -11,7 +11,7 @@ const ARROWS = [['', null], ['▲', 'key:up', H], [''], ['◀', 'key:left', H], 
 // Remotos especiais (telas próprias)
 const SPECIAL = [
   R('trackpad', 'Mouse e teclado', '🖱️', 'Básico', 0, [], { special: 'trackpad' }),
-  R('keyboard', 'Teclado dedicado e teclas especiais', '⌨️', 'Básico', 0, [], { special: 'keyboard' }),
+  R('keyboard', 'Teclado dedicado (teclas especiais)', '⌨️', 'Básico', 0, [], { special: 'keyboard' }),
   R('mirror', 'Duplicação de tela', '🖥️', 'Básico', 0, [], { special: 'mirror' }),
   R('voice', 'Comandos de voz', '🎙️', 'Básico', 0, [], { special: 'voice' }),
   R('mic', 'Celular como microfone do PC', '🎤', 'Básico', 0, [], { special: 'mic' }),
