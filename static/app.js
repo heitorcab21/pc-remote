@@ -631,8 +631,14 @@ function setupKbBar() {
   }, true);
   // 🎤: toque liga/desliga; segurar = fala só enquanto segura
   const micB = $('#kbMic'); let micDownT = 0, micWasOn = false;
-  micB.addEventListener('pointerdown', (e) => { e.preventDefault(); micDownT = Date.now(); micWasOn = mic.on || mic.starting; if (!micWasOn) micStart(); });
+  micB.addEventListener('pointerdown', async (e) => {
+    e.preventDefault(); micDownT = Date.now(); micWasOn = mic.on || mic.starting;
+    if (micWasOn) return;
+    if (mic.cable !== true && (await micCheckCable()) !== true) { micDownT = -1; offerMicSetup(); return; }
+    micStart();
+  });
   micB.addEventListener('pointerup', () => {
+    if (micDownT === -1) return;
     const held = Date.now() - micDownT > 450;
     if (micWasOn) micStop(); else if (held) micStop();   // segurou = só enquanto segurava
   });
@@ -652,6 +658,7 @@ function toggleKb(show, focus = true) {
 }
 function dockKb(on) {
   kbDock = on;
+  if (on && mic.cable !== true) micCheckCable();
   $('#kbBar').classList.toggle('dock', on);
   if (on) toggleKb(true, false); else toggleKb(false);
 }
@@ -716,7 +723,7 @@ function micConnect(rate) {
     if (d.t === 'ok') { mic.on = true; mic.starting = false; mic.pick = d.pick; mic.device = d.device; buzz(20); micNotify(); }
     else if (d.t === 'error') {
       micStop(false);
-      if (d.msg === 'nocable') { toast('Falta instalar o microfone virtual no PC', true); go('mic'); }
+      if (d.msg === 'nocable') { mic.cable = false; $('#kbMic').classList.add('warn'); offerMicSetup(); }
       else toast('Microfone: ' + d.msg, true);
     }
   };
@@ -727,6 +734,19 @@ function micConnect(rate) {
       setTimeout(() => { if (mic.user && mic.stream && mic.ws === w) micConnect(rate); }, 1500);
     }
   };
+}
+async function micCheckCable() {
+  try { const r = await api('/api/mic'); mic.cable = r.devices.length > 0; }
+  catch { mic.cable = null; }      // programa do PC antigo
+  $('#kbMic').classList.toggle('warn', mic.cable !== true);
+  return mic.cable;
+}
+function offerMicSetup() {
+  openSheet(mic.cable === null ? 'Atualize o programa do PC para usar o celular como microfone'
+    : 'O celular ainda não está configurado como microfone do PC', [
+    ['⚙ Configurar agora', () => go('mic')],
+    ['Agora não', () => { }],
+  ]);
 }
 function micStop(byUser = true) {
   mic.user = false; mic.on = false; mic.starting = false;
@@ -763,7 +783,7 @@ function viewMic() {
       const r = await api('/api/mic').catch(() => null);
       if (!r) return setTimeout(poll, 1500);
       installMsg.textContent = r.install?.msg || '';
-      if (r.devices.length) { toast('Microfone virtual pronto!'); refresh(); return; }
+      if (r.devices.length) { mic.cable = true; $('#kbMic').classList.remove('warn'); toast('Microfone virtual pronto!'); refresh(); return; }
       if (['download', 'confirm', 'installing'].includes(r.install?.state)) setTimeout(poll, 1200);
       else installBtn.disabled = false;
     };
@@ -788,6 +808,7 @@ function viewMic() {
       r.devices.forEach((d) => { const o = h('option', { value: d.name }, d.name); o.dataset.pick = d.pick; sel.append(o); });
       if (mic.device && r.devices.some((d) => d.name === mic.device)) sel.value = mic.device;
       help.classList.toggle('hidden', r.devices.length > 0);
+      mic.cable = r.devices.length > 0; $('#kbMic').classList.toggle('warn', !mic.cable);
       btn.disabled = !r.devices.length;
       sel.parentElement.classList.toggle('hidden', !r.devices.length);
     } catch { toast('Atualize o programa do PC para usar o microfone', true); }

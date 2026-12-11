@@ -112,6 +112,10 @@ h2 button { background: none; border: 0; color: var(--accent2); font-size: 13px;
 #kbBar .kb-box { flex: 1 1 auto; min-width: 0; }
 #kbBar .kb-side { flex: 0 0 auto; min-width: 48px; min-height: 42px; font-size: 19px; padding: 0 10px; }
 #kbMic.on { background: var(--red); animation: pulse 1.2s infinite; }
+#kbWin { color: #4cc2ff; display: inline-flex; align-items: center; justify-content: center; }
+#kbMic { position: relative; }
+#kbMic.warn::after { content: '!'; position: absolute; top: 3px; right: 4px; width: 15px; height: 15px; border-radius: 50%;
+  background: #f9a825; color: #000; font-size: 11px; font-weight: 700; line-height: 15px; text-align: center; }
 #scrollStrip.edge-up { background: linear-gradient(180deg, rgba(67,160,71,.45), rgba(255,255,255,.04) 30%); }
 #scrollStrip.edge-down { background: linear-gradient(0deg, rgba(67,160,71,.45), rgba(255,255,255,.04) 30%); }
 #scrollStrip::before, #scrollStrip::after { content: ''; position: absolute; left: 6px; right: 6px; height: 0; border-top: 1px dashed #3a424b; }
@@ -228,17 +232,17 @@ label.check input { width: 22px; height: 22px; accent-color: var(--accent); }
   .grid { gap: 6px; }
   .tiles { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); }
   .tile { padding: 8px 4px 6px; } .tile .ic { font-size: 24px; }
-  .pad-wrap { margin: 3px 3px 3px; --mb-h: 70px; }
+  .pad-wrap { margin: 3px 10px; --mb-h: 70px; }    /* 10px das laterais: cantos arredondados da tela */
   #pad { border-radius: 14px; }
-  #scrollStrip { top: 6px; right: 6px; width: 66px; }
+  #scrollStrip { top: 16px; right: 6px; width: 66px; bottom: calc(var(--mb-h) + 14px); }
   .pad-tools { flex-direction: column; flex-wrap: nowrap; max-width: none; left: 4px; top: 4px; bottom: 4px; }
   .mouse-cluster { right: 6px; bottom: 6px; }
   .tool { width: 48px; height: auto; flex: 0 1 48px; min-height: 34px; font-size: 20px; }
   #pad .hint { padding: 0 100px 0 66px; }
-  .mouse-cluster { width: min(28vw, 225px); }
+  .mouse-cluster { width: min(24vw, 195px); }
   .mirror-tools { padding: 4px 6px; gap: 4px; flex-wrap: nowrap; overflow-x: auto; }
   .mirror-tools select, .mirror-tools button { padding: 5px 8px; flex: 0 0 auto; }
-  #kbBar { flex-direction: row; flex-wrap: nowrap; align-items: center; padding: 4px; gap: 6px; }
+  #kbBar { flex-direction: row; flex-wrap: nowrap; align-items: center; padding: 4px 10px; gap: 6px; }
   #kbBar .kb-row { flex: 1 1 0; min-width: 0; padding-right: 6px; border-right: 1px solid var(--line); }
   #kbBar .kb-box { flex: 1 1 auto; }
   #kbBar textarea { min-height: 38px; height: 38px; padding: 6px 10px; }
