@@ -2,20 +2,56 @@
   "name": "PC Remote",
   "short_name": "PC Remote",
   "description": "Controle seu PC pelo celular",
-  "start_url": "/",
-  "scope": "/",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#121417",
   "theme_color": "#16191d",
   "icons": [
-    { "src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
-    { "src": "/static/icon.svg", "sizes": "512x512", "type": "image/svg+xml", "purpose": "maskable" }
+    {
+      "src": "static/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "static/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "static/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
   ],
   "shortcuts": [
-    { "name": "Play / Pause", "short_name": "Play/Pause", "url": "/?action=media:playpause" },
-    { "name": "Mudo", "short_name": "Mudo", "url": "/?action=vol:mute" },
-    { "name": "Bloquear PC", "short_name": "Bloquear", "url": "/?action=power:lock" },
-    { "name": "Mouse / Trackpad", "short_name": "Mouse", "url": "/?remote=trackpad" }
-  ]
+    {
+      "name": "Play / Pause",
+      "short_name": "Play/Pause",
+      "url": "./?action=media:playpause"
+    },
+    {
+      "name": "Mudo",
+      "short_name": "Mudo",
+      "url": "./?action=vol:mute"
+    },
+    {
+      "name": "Bloquear PC",
+      "short_name": "Bloquear",
+      "url": "./?action=power:lock"
+    },
+    {
+      "name": "Mouse / Trackpad",
+      "short_name": "Mouse",
+      "url": "./?remote=trackpad"
+    }
+  ],
+  "id": "pc-remote"
 }

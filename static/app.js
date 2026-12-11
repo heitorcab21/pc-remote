@@ -26,8 +26,21 @@ const fmtBytes = (b) => b == null ? '' : b < 1024 ? b + ' B' : b < 1048576 ? (b 
 
 // token: vem do QR code (?t=) e fica salvo
 const qs = new URLSearchParams(location.search);
+// HOSTED = app instalável servido pelo GitHub Pages; senão, servido pelo próprio PC
+const HOSTED = !!window.PCR_HOSTED;
+const EXE_URL = window.PCR_EXE_URL || 'https://github.com/heitorcab21/pc-remote/releases/latest/download/PCRemote.exe';
+{ // o QR do PC abre o app com #s=<endereço do PC>&t=<código>
+  const hp = new URLSearchParams(location.hash.slice(1));
+  if (HOSTED && hp.get('s') && hp.get('t')) {
+    store.set('server', hp.get('s')); store.set('token', hp.get('t'));
+    history.replaceState(null, '', location.pathname);
+  }
+}
 if (qs.get('t')) store.set('token', qs.get('t'));
 const TOKEN = store.get('token', '');
+const SERVER = HOSTED ? store.get('server', '') : location.origin;
+const serverHost = () => { try { return new URL(SERVER).hostname; } catch { return location.hostname; } };
+const appBase = () => location.origin + location.pathname;
 
 let toastTimer;
 function toast(msg, err = false) {
@@ -39,7 +52,7 @@ function toast(msg, err = false) {
 async function api(path, opts = {}) {
   const o = { ...opts, headers: { 'X-Token': TOKEN, ...(opts.headers || {}) } };
   if (opts.json !== undefined) { o.body = JSON.stringify(opts.json); o.headers['Content-Type'] = 'application/json'; o.method = o.method || 'POST'; }
-  const r = await fetch(path, o);
+  const r = await fetch(SERVER + path, o);
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
   return d;
@@ -48,11 +61,21 @@ async function api(path, opts = {}) {
 // ============================================================ conexão
 let ws, info = { monitors: [], http_port: 8000, https_port: 8443 };
 const queue = [];
+let everConnected = false, fails = 0;
 function connect() {
-  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  ws = new WebSocket(`${proto}://${location.host}/ws?t=${encodeURIComponent(TOKEN)}`);
-  ws.onopen = () => { $('#status').classList.add('on'); while (queue.length) ws.send(queue.shift()); };
-  ws.onclose = () => { $('#status').classList.remove('on'); setTimeout(connect, 1200); };
+  if (!SERVER) return;
+  ws = new WebSocket(SERVER.replace(/^http/, 'ws') + `/ws?t=${encodeURIComponent(TOKEN)}`);
+  ws.onopen = () => {
+    $('#status').classList.add('on'); fails = 0;
+    if (!dataLoaded) loadData().then(() => go(current, false)); // conexão liberou agora
+    everConnected = true; connBanner(false);
+    while (queue.length) ws.send(queue.shift());
+  };
+  ws.onclose = () => {
+    $('#status').classList.remove('on'); fails++;
+    if (HOSTED && fails >= 2) connBanner(true);
+    setTimeout(connect, Math.min(1200 * fails, 6000));
+  };
   ws.onmessage = (e) => onMsg(JSON.parse(e.data));
 }
 function send(o) {
@@ -154,13 +177,17 @@ function go(id, push = true) {
   if (push) history.pushState({ id }, '', '#' + id);
   if (id === 'home') return renderHome();
   if (id === 'settings') return renderSettings();
+  if (id === 'setup' || (HOSTED && !SERVER)) { current = 'setup'; return renderSetup(); }
   const r = findRemote(id);
   if (!r) return go('home', false);
   setTitle(r.name);
   if (r.special) return SPECIAL_VIEWS[r.special](r);
   renderRemote(r);
 }
-window.addEventListener('popstate', (e) => go((e.state && e.state.id) || 'home', false));
+window.addEventListener('popstate', (e) => {
+  if (HOSTED && /^#s=/.test(location.hash)) return location.reload(); // abriu outro QR com o app já aberto
+  go((e.state && e.state.id) || 'home', false);
+});
 $('#back').onclick = () => history.length > 1 ? history.back() : go('home');
 $('#settingsBtn').onclick = () => go('settings');
 const findRemote = (id) => remotes.find((r) => r.id === id);
@@ -202,7 +229,7 @@ function tile(r) {
     [favs.has(r.id) ? '☆ Remover dos favoritos' : '★ Fixar nos favoritos', () => {
       favs.has(r.id) ? favs.delete(r.id) : favs.add(r.id); store.set('favs', [...favs]); go('home', false);
     }],
-    ['🔗 Copiar link direto para este controle', () => copyText(`${location.origin}/?remote=${r.id}#${r.id}`)],
+    ['🔗 Copiar link direto para este controle', () => copyText(`${appBase()}?remote=${r.id}`)],
     r.custom ? ['✏ Editar', () => { editing = custom.find((c) => c.id === r.id); go('editor'); }] : null,
   ]));
   return el;
@@ -325,7 +352,7 @@ async function copyText(t) {
     ta.remove();
   }
 }
-const actionUrl = (a) => `http://${location.hostname}:${info.http_port}/a/${encodeURIComponent(typeof a === 'string' ? a : JSON.stringify(a))}?t=${encodeURIComponent(TOKEN)}`;
+const actionUrl = (a) => `http://${serverHost()}:${info.http_port}/a/${encodeURIComponent(typeof a === 'string' ? a : JSON.stringify(a))}?t=${encodeURIComponent(TOKEN)}`;
 
 // ============================================================ construtor de ação (editor, NFC, rápidas)
 const ACTION_TYPES = [
@@ -521,7 +548,7 @@ function viewMirror() {
   const Q = { low: [640, 40, 8], med: [1000, 55, 12], high: [1400, 70, 15], max: [1920, 82, 20] };
   const start = () => {
     const [w, q, fps] = Q[qSel.value];
-    img.src = `/mjpeg?mon=${monSel.value}&w=${w}&q=${q}&fps=${fps}&t=${encodeURIComponent(TOKEN)}&_=${Date.now()}`;
+    img.src = SERVER + `/mjpeg?mon=${monSel.value}&w=${w}&q=${q}&fps=${fps}&t=${encodeURIComponent(TOKEN)}&_=${Date.now()}`;
   };
   monSel.onchange = start; qSel.onchange = () => { settings.mirrorQ = qSel.value; saveSettings(); start(); };
   start();
@@ -669,7 +696,7 @@ function viewFiles() {
   };
   const fileMenu = (it) => openSheet(it.name, [
     ['▶ Abrir no PC', async () => { try { await api('/api/open', { json: { path: it.path } }); toast('Abrindo no PC'); } catch (e) { toast(e.message, true); } }],
-    ['⬇ Baixar para o celular', () => { location.href = `/api/download?path=${encodeURIComponent(it.path)}&t=${encodeURIComponent(TOKEN)}`; }],
+    ['⬇ Baixar para o celular', () => { location.href = SERVER + `/api/download?path=${encodeURIComponent(it.path)}&t=${encodeURIComponent(TOKEN)}`; }],
     ['📶 Gravar "abrir este arquivo" em tag NFC', () => { nfcPreset = { l: it.name, a: 'open:' + it.path }; go('nfc'); }],
     ['⚡ Adicionar às ações rápidas', () => addQuick('📄 ' + it.name.slice(0, 14), 'open:' + it.path)],
   ]);
@@ -678,7 +705,7 @@ function viewFiles() {
     const fd = new FormData(); for (const f of upInput.files) fd.append('file', f, f.name);
     toast('Enviando...');
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/upload'); xhr.setRequestHeader('X-Token', TOKEN);
+    xhr.open('POST', SERVER + '/api/upload'); xhr.setRequestHeader('X-Token', TOKEN);
     xhr.upload.onprogress = (e) => e.lengthComputable && toast(`Enviando ${Math.round(e.loaded / e.total * 100)}%`);
     xhr.onload = () => { toast(xhr.status === 200 ? '✅ Salvo em Downloads do PC' : 'Falha no envio', xhr.status !== 200); };
     xhr.send(fd); upInput.value = '';
@@ -835,7 +862,6 @@ function renderSettings() {
     return h('label', { class: 'field' }, h('span', {}, label, ': ', val), s);
   };
   const check = (label, key) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings[key] || null, onchange: (e) => { settings[key] = e.target.checked; saveSettings(); } }), label);
-  const https = `https://${location.hostname}:${info.https_port}/?t=${TOKEN}`;
   view.append(
     h('h2', {}, 'Mouse'), h('div', { class: 'stack' },
       slider('Sensibilidade', 'sens', 0.5, 4, 0.1), slider('Aceleração', 'accel', 0, 2, 0.1), slider('Velocidade da rolagem', 'scroll', 0.2, 3, 0.1),
@@ -845,9 +871,9 @@ function renderSettings() {
     h('div', { class: 'stack' },
       installBtn,
       h('p', { class: 'note', html: 'No Chrome: menu ⋮ → <b>Adicionar à tela inicial</b>. Instalado, segure o ícone do app para ver as <b>ações rápidas</b> (Play/Pause, Mudo, Bloquear, Mouse...). Segure qualquer botão de um controle para criar um link/atalho dele.' }),
-      location.protocol !== 'https:' ? h('button', { class: 'secondary', onclick: () => location.href = https }, '🔐 Abrir conexão segura (voz, NFC, instalar)') : h('p', { class: 'note' }, '🔐 Você está na conexão segura.'),
-      h('button', { class: 'secondary', onclick: () => copyText(`${location.origin}/?t=${TOKEN}`) }, '🔗 Copiar link de pareamento')),
-    h('h2', {}, 'Sobre'), h('p', { class: 'note' }, `PC Remote · ${remotes.length} controles · conectado a ${location.host}. Sem anúncios, sem assinatura.`));
+      HOSTED ? null : h('button', { class: 'secondary', onclick: () => location.href = `${info.pages_url || 'https://heitorcab21.github.io/pc-remote/'}#s=${encodeURIComponent(`https://${serverHost()}:${info.https_port}`)}&t=${TOKEN}` }, '📲 Abrir a versão instalável (GitHub)'),
+      h('button', { class: 'secondary', onclick: () => go('setup') }, HOSTED ? '🔁 Trocar de PC / baixar o programa do PC' : '⬇ Baixar o programa do PC (.exe)')),
+    h('h2', {}, 'Sobre'), h('p', { class: 'note' }, `PC Remote · ${remotes.length} controles · conectado a ${serverHost()}. Sem anúncios, sem assinatura.`));
 }
 let deferredInstall = null;
 const installBtn = h('button', { class: 'primary hidden', onclick: async () => { if (!deferredInstall) return; deferredInstall.prompt(); deferredInstall = null; installBtn.classList.add('hidden'); } }, '📲 Instalar como app');
@@ -857,14 +883,83 @@ const SPECIAL_VIEWS = { trackpad: viewTrackpad, keyboard: viewKeyboard, mirror: 
   procs: viewProcs, files: viewFiles, clipboard: viewClipboard, run: viewRun, nfc: viewNfc, editor: viewEditor };
 
 // ============================================================ início
-async function init() {
-  connect();
-  setupKbBar();
-  try { info = await api('/api/info'); } catch { }
-  try { custom = await api('/api/custom'); } catch { custom = []; }
-  try { quick = await api('/api/quick'); } catch { }
+let dataLoaded = false;
+async function loadData() {
+  try { info = { ...info, ...(await api('/api/info')) }; dataLoaded = true; } catch { }
+  try { custom = await api('/api/custom'); } catch { custom = custom || []; }
+  try { const q = await api('/api/quick'); if (Array.isArray(q)) quick = q; } catch { }
   if (!Array.isArray(quick)) quick = DEFAULT_QUICK.slice();
   rebuildRemotes();
+}
+
+// ---------- app hospedado: aviso quando não consegue falar com o PC
+let bannerEl = null;
+function connBanner(show) {
+  if (!show) { if (bannerEl) { bannerEl.remove(); bannerEl = null; } return; }
+  if (bannerEl || current === 'setup') return;
+  const port = info.http_port || 8000;
+  bannerEl = h('div', { class: 'banner' },
+    h('b', {}, everConnected ? '⚠️ Conexão com o PC perdida' : '🔐 Falta autorizar este PC'),
+    h('p', {}, everConnected
+      ? 'Verifique se o PC Remote está aberto no PC e se está no mesmo Wi-Fi. Se continuar, autorize o PC de novo.'
+      : 'Toque em "Autorizar este PC". No aviso do navegador, escolha Avançado → Continuar (o certificado é do seu PC). Se pedir acesso à rede local, toque em Permitir.'),
+    h('div', { class: 'row' },
+      h('button', { class: 'primary', onclick: () => { location.href = SERVER + '/trust?back=' + encodeURIComponent(appBase()); } }, '🔐 Autorizar este PC'),
+      h('button', { class: 'secondary', onclick: () => { location.href = `http://${serverHost()}:${port}/?t=${encodeURIComponent(TOKEN)}`; } }, '🌐 Abrir direto')),
+    h('button', { class: 'secondary', style: 'width:100%;margin-top:6px', onclick: () => go('setup') }, 'Trocar de PC / downloads'));
+  document.body.insertBefore(bannerEl, view);
+}
+
+// ---------- página inicial do GitHub: instalar app + baixar .exe + conectar
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+async function installApp() {
+  if (deferredInstall) { deferredInstall.prompt(); const r = await deferredInstall.userChoice.catch(() => ({})); deferredInstall = null; if (r.outcome === 'accepted') toast('App instalado!'); return; }
+  openSheet('Instalar no celular', [], (b) => b.append(h('div', { class: 'note', html:
+    '<b>Android (Chrome):</b> toque no menu <b>⋮</b> → <b>Instalar app</b> (ou "Adicionar à tela inicial").<br><br>' +
+    '<b>iPhone (Safari):</b> toque em <b>Compartilhar</b> → <b>Adicionar à Tela de Início</b>.' })));
+}
+function renderSetup() {
+  setTitle('PC Remote');
+  connBanner(false);
+  const addr = h('input', { placeholder: 'IP do PC (ex.: 192.168.0.13)', inputmode: 'url', value: SERVER ? serverHost() : '' });
+  const code = h('input', { placeholder: 'Código (aparece no PC, depois de ?t=)', value: TOKEN });
+  const connectManual = () => {
+    let a = addr.value.trim(); const c = code.value.trim();
+    if (!a || !c) return toast('Preencha o IP e o código', true);
+    if (!/^https?:\/\//.test(a)) a = `https://${a.includes(':') ? a : a + ':8443'}`;
+    store.set('server', a.replace(/\/+$/, '')); store.set('token', c);
+    location.href = appBase();
+  };
+  view.append(
+    h('div', { class: 'hero' }, h('img', { src: 'static/icon-192.png', alt: '' }), h('h1', {}, 'PC Remote'),
+      h('p', {}, 'Controle seu PC pelo celular: mouse, teclado, duplicação de tela, voz, NFC e mais de 50 controles. Grátis e sem anúncios.')),
+    h('div', { class: 'card' }, h('h3', {}, '📱 App para o celular'),
+      isStandalone() ? h('p', { class: 'note' }, '✅ Você já está usando o app instalado.')
+        : h('button', { class: 'primary big-btn', onclick: installApp }, '📲 Instalar app no celular'),
+      h('p', { class: 'note' }, 'É um app web (PWA): instala direto pelo navegador, sem loja e sem APK.')),
+    h('div', { class: 'card' }, h('h3', {}, '💻 Programa para o PC (Windows)'),
+      h('a', { class: 'primary big-btn', href: EXE_URL }, '⬇ Baixar PCRemote.exe'),
+      h('p', { class: 'note', html: 'Não precisa instalar nada: abra o arquivo baixado. Se o Windows mostrar "O Windows protegeu o computador", clique em <b>Mais informações → Executar assim mesmo</b>. Quando o Firewall perguntar, clique em <b>Permitir</b>.' })),
+    h('div', { class: 'card' }, h('h3', {}, '🔗 Conectar ao PC'),
+      h('ol', { class: 'note steps' },
+        h('li', {}, 'Abra o PCRemote.exe no PC. Ele mostra uma página com QR codes.'),
+        h('li', {}, 'Com o celular no mesmo Wi-Fi, escaneie o QR "App instalável".'),
+        h('li', {}, 'Toque em "Autorizar este PC" e aceite o aviso do navegador.')),
+      h('p', { class: 'note' }, 'Ou conecte digitando:'),
+      h('div', { class: 'stack' }, addr, code, h('button', { class: 'secondary', onclick: connectManual }, 'Conectar')),
+      SERVER ? h('button', { class: 'secondary', style: 'width:100%;margin-top:8px', onclick: () => go('home') }, '← Voltar aos controles') : null),
+    h('p', { class: 'note', style: 'text-align:center', html: '<a href="https://github.com/heitorcab21/pc-remote" style="color:var(--accent2)">Código no GitHub</a>' }));
+}
+
+async function init() {
+  setupKbBar();
+  if (HOSTED && !SERVER) {
+    $('#back').style.visibility = 'hidden';
+    ['#status', '#kbBtn', '#settingsBtn'].forEach((s) => $(s).style.visibility = 'hidden');
+    current = 'setup'; renderSetup(); registerSW(); return;
+  }
+  connect();
+  await loadData();
   if (qs.get('t')) history.replaceState(null, '', location.pathname + location.hash);
   // atalhos do ícone (manifest shortcuts) e links: ?action=...  ?remote=...
   const a = qs.get('action');
@@ -872,6 +967,7 @@ async function init() {
   const start = qs.get('remote') || location.hash.slice(1) || 'home';
   history.replaceState({ id: 'home' }, '', location.pathname);
   if (start !== 'home' && findRemote(start)) { go(start); } else go('home', false);
-  if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => { });
+  registerSW();
 }
+function registerSW() { if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => { }); }
 init();

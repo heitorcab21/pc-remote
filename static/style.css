@@ -146,3 +146,16 @@ h2 button { background: none; border: 0; color: var(--accent2); font-size: 13px;
 label.field { display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--muted); }
 label.check { display: flex; align-items: center; gap: 10px; font-size: 15px; }
 label.check input { width: 22px; height: 22px; accent-color: var(--accent); }
+
+/* app hospedado: aviso de conexão e página de downloads */
+.banner { background: #3a2a0c; border-bottom: 1px solid #6b4e12; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.banner p { margin: 0; font-size: 13px; color: #e6d3a8; line-height: 1.4; }
+.hero { text-align: center; padding: 10px 6px 4px; }
+.hero img { width: 84px; height: 84px; border-radius: 20px; }
+.hero h1 { margin: 8px 0 4px; font-size: 26px; color: var(--accent2); }
+.hero p { color: var(--muted); margin: 0 auto; max-width: 460px; line-height: 1.45; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin: 12px auto 0; max-width: 520px; }
+.card h3 { margin: 0 0 10px; font-size: 17px; }
+.big-btn { display: block; width: 100%; text-align: center; font-size: 17px; padding: 15px; text-decoration: none; color: #fff; }
+.steps { padding-left: 20px; margin: 4px 0 8px; }
+.steps li { margin-bottom: 4px; }

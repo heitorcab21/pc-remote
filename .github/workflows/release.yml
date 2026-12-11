@@ -1,0 +1,32 @@
+name: PCRemote.exe (Windows)
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Instalar dependências
+        run: pip install -r requirements.txt pyinstaller
+      - name: Gerar PCRemote.exe
+        run: pyinstaller --noconfirm --onefile --name PCRemote --icon static/icon.ico --add-data "static;static" server.py
+      - name: Publicar na página de Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          name: PC Remote ${{ github.ref_name }}
+          files: dist/PCRemote.exe
+          body: |
+            ## Downloads
+            - 💻 **PC (Windows):** baixe o `PCRemote.exe` abaixo e abra. Não precisa instalar Python.
+            - 📱 **Celular:** abra https://heitorcab21.github.io/pc-remote/ e toque em **Instalar app no celular**.
+
+            Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações → Executar assim mesmo**. Quando o Firewall perguntar, clique em **Permitir**.

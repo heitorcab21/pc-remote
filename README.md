@@ -1,19 +1,32 @@
 # PC Remote — controle seu PC pelo celular
 
-Funciona como o Unified Remote: um **servidor no PC** (Python) e um **app no celular** (PWA, abre no navegador e pode ser instalado na tela inicial). Não precisa instalar APK e não tem anúncio nem assinatura.
+Funciona como o Unified Remote: um **programa no PC** e um **app no celular** (PWA, instala direto pelo navegador, sem loja e sem APK). Grátis e sem anúncios.
+
+## ⬇ Downloads
+
+<p align="center">
+  <a href="https://heitorcab21.github.io/pc-remote/"><img alt="Instalar app no celular" src="https://img.shields.io/badge/%F0%9F%93%B1%20Instalar%20app%20no%20celular-PWA-43a047?style=for-the-badge"></a>
+  &nbsp;
+  <a href="https://github.com/heitorcab21/pc-remote/releases/latest/download/PCRemote.exe"><img alt="Baixar para Windows" src="https://img.shields.io/badge/%F0%9F%92%BB%20Baixar%20para%20Windows-PCRemote.exe-1e6fd9?style=for-the-badge"></a>
+</p>
+
+Os dois também estão na página do app: **https://heitorcab21.github.io/pc-remote/**
 
 ## Como usar
 
-1. Dê dois cliques em **`iniciar.bat`** (na primeira vez ele instala o que falta).
-2. Se o Windows perguntar, **permita o Python no Firewall** (redes privadas).
-3. Abre no PC uma página com **QR code**. Escaneie com a câmera do celular (os dois na **mesma rede Wi-Fi**).
-4. No Chrome do celular: menu ⋮ → **Adicionar à tela inicial**.
+1. No PC, baixe e abra o **PCRemote.exe**. Se aparecer "O Windows protegeu o computador", clique em **Mais informações → Executar assim mesmo**.
+2. Quando o Firewall do Windows perguntar, clique em **Permitir**.
+3. Abre no PC uma página com **QR codes**. Com o celular no **mesmo Wi-Fi**, escaneie o QR **"App instalável"**.
+4. No celular, toque em **Autorizar este PC** e, no aviso do navegador, escolha **Avançado → Continuar** (o certificado é do seu próprio PC). Se o Chrome pedir acesso à rede local, toque em **Permitir**.
+5. Toque em ⚙ → **Instalar** (ou menu ⋮ → **Instalar app**) para ficar na tela inicial.
+
+Prefere rodar pelo código? Com Python instalado, dê dois cliques em `iniciar.bat`.
 
 > Usa NordVPN? Ative "Permitir descoberta de dispositivos na rede local" (Invisibilidade na LAN desligada), senão o celular não encontra o PC.
 
-### Conexão normal x segura
-- **HTTP** (`:8000`): tudo funciona, exceto o microfone do navegador, NFC e "instalar como app".
-- **HTTPS** (`:8443`): libera voz, NFC e instalação. O Chrome mostra "Sua conexão não é particular" porque o certificado é do seu próprio PC: toque em **Avançado → Continuar**.
+### App instalável x direto no navegador
+- **App instalável** (QR "App instalável", hospedado no GitHub): tudo funciona, inclusive o **microfone** para comandos de voz e gravar **tags NFC**.
+- **Direto no navegador** (QR "Direto", `http://IP:8000`): não precisa autorizar nada, mas o microfone do navegador e a gravação de NFC não funcionam (use o 🎤 do teclado do celular).
 
 ## O que tem
 
@@ -35,9 +48,10 @@ Dica: **segure qualquer botão** para adicioná-lo às ações rápidas, gravar 
 ### O que não dá para fazer
 - **Ações via IV (infravermelho)**: o navegador não tem acesso ao emissor IR do celular. Isso só dá com app nativo Android.
 - **Widgets na tela inicial do Android**: PWA não cria widgets. Os substitutos são as ações rápidas do ícone, os links de ação e as tags NFC.
+- **Usar o celular como microfone do PC**: os comandos de voz usam o microfone, mas o áudio não vira um microfone do Windows (isso exige um driver de áudio virtual).
 
 ## Segurança
-O endereço tem um código secreto (`?t=...`), guardado em `data/config.json`. Só quem tem esse código controla o PC. Para trocar o código, apague `data/config.json` e reinicie (vai precisar escanear o QR de novo).
+O endereço tem um código secreto (`?t=...`), guardado em `PCRemote-dados/config.json` (ao lado do .exe) ou `data/config.json` (rodando pelo código). Só quem tem esse código controla o PC. Para trocar o código, apague esse `config.json` e reinicie (vai precisar escanear o QR de novo).
 
 ## Iniciar junto com o Windows (opcional)
-Win+R → `shell:startup` → crie ali um atalho para o `iniciar.bat`.
+Win+R → `shell:startup` → crie ali um atalho para o `PCRemote.exe`.

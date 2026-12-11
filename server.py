@@ -36,9 +36,13 @@ try:
 except ImportError:
     psutil = None
 
-BASE = Path(__file__).resolve().parent
+if getattr(sys, "frozen", False):  # rodando como PCRemote.exe (PyInstaller)
+    BASE = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
+    DATA = Path(sys.executable).resolve().parent / "PCRemote-dados"
+else:
+    BASE = Path(__file__).resolve().parent
+    DATA = BASE / "data"
 STATIC = BASE / "static"
-DATA = BASE / "data"
 DATA.mkdir(exist_ok=True)
 CONFIG_FILE = DATA / "config.json"
 CUSTOM_FILE = DATA / "custom_remotes.json"
@@ -55,6 +59,8 @@ def load_config():
     cfg.setdefault("token", secrets.token_urlsafe(12))
     cfg.setdefault("http_port", 8000)
     cfg.setdefault("https_port", 8443)
+    # endereço do app instalável (GitHub Pages)
+    cfg.setdefault("pages_url", "https://heitorcab21.github.io/pc-remote/")
     CONFIG_FILE.write_text(json.dumps(cfg, indent=2), "utf-8")
     return cfg
 
@@ -682,10 +688,58 @@ def ensure_cert():
     return cert, key
 
 # ---------------------------------------------------------------- web
-PUBLIC = ("/manifest.json", "/sw.js", "/static/icon.svg", "/static/style.css")
+PUBLIC = ("/manifest.json", "/sw.js", "/static/icon", "/static/style.css", "/static/config.js", "/trust")
 
 def is_local(request):
     return request.remote in ("127.0.0.1", "::1")
+
+def origin_allowed(origin):
+    """O app hospedado no GitHub Pages (e testes locais) pode falar com este PC. O token continua obrigatório."""
+    if not origin:
+        return False
+    pages = urllib.parse.urlparse(CFG.get("pages_url", ""))
+    o = urllib.parse.urlparse(origin)
+    if pages.scheme and o.scheme == pages.scheme and o.netloc == pages.netloc:
+        return True
+    return o.hostname in ("localhost", "127.0.0.1")
+
+CORS_HEADERS = {
+    "Access-Control-Allow-Headers": "X-Token, Content-Type",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS",
+    "Access-Control-Allow-Private-Network": "true",  # Chrome: site da internet acessando a rede local
+    "Access-Control-Max-Age": "600",
+    "Vary": "Origin",
+}
+
+@web.middleware
+async def cors(request, handler):
+    origin = request.headers.get("Origin")
+    ok = origin_allowed(origin)
+    if request.method == "OPTIONS":
+        if not ok:
+            return web.Response(status=403)
+        return web.Response(status=204, headers={"Access-Control-Allow-Origin": origin, **CORS_HEADERS})
+    resp = await handler(request)
+    if ok and not resp.prepared:
+        resp.headers["Access-Control-Allow-Origin"] = origin
+        for k, v in CORS_HEADERS.items():
+            resp.headers.setdefault(k, v)
+    return resp
+
+TRUST_HTML = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<body style="background:#121417;color:#e8eaed;font-family:system-ui,sans-serif;text-align:center;padding:40px">
+<div style="font-size:60px">✅</div><h2>Certificado do PC autorizado</h2><p>Voltando para o app...</p>
+<p><a style="color:#66bb6a" href="{back}">Voltar ao PC Remote</a></p>
+<script>setTimeout(()=>location.href={back_js},800)</script></body>"""
+
+async def trust(request):
+    """Aberto no celular pelo app do GitHub: aceitar o aviso do navegador libera a conexão segura com este PC."""
+    import html as _html
+    back = request.query.get("back", "")
+    if not origin_allowed(f"{urllib.parse.urlparse(back).scheme}://{urllib.parse.urlparse(back).netloc}"):
+        back = CFG.get("pages_url", "/")
+    return web.Response(text=TRUST_HTML.format(back=_html.escape(back), back_js=json.dumps(back)),
+                        content_type="text/html")
 
 @web.middleware
 async def auth(request, handler):
@@ -807,7 +861,8 @@ def jerr(e, status=400):
 async def api_info(request):
     return web.json_response({"host": socket.gethostname(), "monitors": monitors()[1:],
                               "mirror": mss is not None, "token": TOKEN,
-                              "https_port": CFG["https_port"], "http_port": CFG["http_port"]})
+                              "https_port": CFG["https_port"], "http_port": CFG["http_port"],
+                              "pages_url": CFG["pages_url"]})
 
 async def api_action(request):
     d = await request.json()
@@ -948,7 +1003,8 @@ async def pair(request):
     import qrcode.image.svg
     ip, ips = pair_urls()
     http_url = f"http://{ip}:{CFG['http_port']}/?t={TOKEN}"
-    https_url = f"https://{ip}:{CFG['https_port']}/?t={TOKEN}"
+    # token vai no "#": não é enviado ao GitHub, só o app no celular lê
+    app_url = f"{CFG['pages_url']}#s=" + urllib.parse.quote(f"https://{ip}:{CFG['https_port']}", safe="") + f"&t={TOKEN}"
     def svg(url):
         img = qrcode.make(url, image_factory=qrcode.image.svg.SvgPathImage, box_size=12)
         return img.to_string(encoding="unicode")
@@ -960,19 +1016,21 @@ async def pair(request):
 code{{background:#000;padding:2px 6px;border-radius:4px;word-break:break-all}}h1{{color:#4caf50}}small{{opacity:.7}}</style>
 <h1>📱 PC Remote</h1><p>Celular e PC precisam estar na <b>mesma rede Wi-Fi</b>. Escaneie com a câmera do celular:</p>
 <div class=row>
-<div class=card><h3>Conexão normal (HTTP)</h3><div class=qr>{svg(http_url)}</div><p><code>{http_url}</code></p>
-<small>Funciona tudo, exceto comando de voz pelo microfone, NFC e instalar como app.</small></div>
-<div class=card><h3>Conexão segura (HTTPS)</h3><div class=qr>{svg(https_url)}</div><p><code>{https_url}</code></p>
-<small>Libera voz, NFC e instalação. O navegador vai avisar "conexão não particular": toque em
-<b>Avançado → Continuar</b> (o certificado é do seu próprio PC).</small></div></div>
+<div class=card><h3>📲 App instalável (recomendado)</h3><div class=qr>{svg(app_url)}</div>
+<p><small>Abre o PC Remote no celular já conectado a este PC. Toque em <b>Instalar</b> para ficar na tela inicial.
+Na primeira vez, toque em <b>Autorizar este PC</b> e no aviso do navegador escolha <b>Avançado → Continuar</b>
+(o certificado é do seu próprio PC). Se o Chrome pedir acesso à rede local, toque em <b>Permitir</b>.</small></p></div>
+<div class=card><h3>🌐 Direto no navegador</h3><div class=qr>{svg(http_url)}</div><p><code>{http_url}</code></p>
+<small>Alternativa sem instalar nada. Funciona tudo, exceto o microfone do navegador e gravar tags NFC.</small></div></div>
 <p><small>Endereços deste PC: <ul style="list-style:none;padding:0">{others}</ul>
 Se o celular não conectar, verifique se o Firewall do Windows liberou o Python em redes privadas.</small></p>"""
     return web.Response(text=html, content_type="text/html")
 
 def build_app():
-    app = web.Application(middlewares=[auth], client_max_size=2 * 1024 ** 3)
+    app = web.Application(middlewares=[cors, auth], client_max_size=2 * 1024 ** 3)
     r = app.router
     r.add_get("/", index)
+    r.add_get("/trust", trust)
     r.add_get("/manifest.json", manifest)
     r.add_get("/sw.js", sw)
     r.add_get("/pair", pair)
@@ -1018,7 +1076,7 @@ async def main(open_browser=True):
     print(f"  No celular abra:  {url}")
     if https_ok:
         print(f"  Seguro (voz/NFC): https://{ip}:{CFG['https_port']}/?t={TOKEN}")
-    print(f"  QR code:          http://localhost:{CFG['http_port']}/pair")
+    print(f"  QR code para o celular: http://localhost:{CFG['http_port']}/pair")
     print("  Feche esta janela para desligar o servidor.")
     print("=" * 60)
     try:
