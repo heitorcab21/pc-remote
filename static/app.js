@@ -525,7 +525,7 @@ function viewTrackpad() {
   };
   const dragLock = false;
   const svgI = (inner, size = 22) => h('span', { class: 'ic', html: `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">${inner}</svg>` });
-  const SPK = '<path fill="currentColor" d="M2.5 9h3.8L11 5.2v13.6L6.3 15H2.5z"/>';
+  const SPK = '<path fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" d="M2.5 9h3.8L11 5.2v13.6L6.3 15H2.5z"/>';
   // projetor de cinema antigo: dois rolos de filme em cima, corpo, lente e pezinhos
   const PROJ = '<g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round">'
     + '<circle cx="6.5" cy="6" r="3.6"/><circle cx="14.5" cy="6" r="3.6"/><rect x="2.5" y="11" width="13" height="7.5" rx="1.6"/>'
@@ -552,9 +552,9 @@ function viewTrackpad() {
       h('button', { class: 'tool menu-tool only-land', title: 'Voltar ao menu', onclick: () => go('home') },
         h('span', { html: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" d="M20 12H5m6-7-7 7 7 7"/></svg>' }), h('small', {}, 'Menu')),
       tool(svgI(PROJ, 24), 'Print: recortar a tela (Win+Shift+S)', () => { buzz(); send({ t: 'key', k: 'win+shift+s' }); }, 'print-tool'),
-      rep(svgI(SPK + '<path d="M15.5 12h6M18.5 9v6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>'), 'Aumentar volume (segure para repetir)', 'volup'),
-      rep(svgI(SPK + '<path d="M15.5 12h6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>'), 'Abaixar volume (segure para repetir)', 'voldown'),
-      rep(svgI(SPK + '<path d="M16 9.5l5 5M21 9.5l-5 5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>'), 'Silenciar / tirar do mudo', 'mute', false),
+      rep(svgI(SPK + '<path d="M15.5 12h6M18.5 9v6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>'), 'Aumentar volume (segure para repetir)', 'volup'),
+      rep(svgI(SPK + '<path d="M15.5 12h6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>'), 'Abaixar volume (segure para repetir)', 'voldown'),
+      rep(svgI(SPK + '<path d="M16 9.5l5 5M21 9.5l-5 5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>'), 'Silenciar / tirar do mudo', 'mute', false),
       fsBtn,
       tool(svgI(GEAR, 24), 'Configurações', () => go('settings'), 'gear-tool')),
     h('div', { class: 'pad-quick' },
