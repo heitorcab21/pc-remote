@@ -351,8 +351,21 @@ label.check input { width: 22px; height: 22px; accent-color: var(--accent); }
 
 /* botão 📋 ao lado da área de trabalho; em pé os dois ficam empilhados no canto */
 .pad-quick .q-clip { display: inline-flex; align-items: center; justify-content: center; }
+/* em pé: fileira de cima inteira numa linha (engrenagem ao lado do tela cheia);
+   Área de trab. e 📋 lado a lado na altura dos botões Esq./Meio/Dir. */
 @media not ((orientation: landscape) and (max-height: 560px)) {
-  .pad-quick { flex-direction: column-reverse; align-items: flex-start; }
+  .pad-tools { flex-wrap: nowrap; max-width: none; right: 8px; justify-content: space-between; }
+  .pad-tools .fs-tool { order: 5; }
+  .pad-tools .gear-tool { order: 6; }
+  .pad-quick .q-desk { order: 1; }
+  .pad-quick .q-clip { order: 2; }
+  .pad-tools .tool { flex: 0 1 44px; min-width: 34px; }
+  .pad-tools .tool.fs-tool { flex: 0 1 56px; width: 56px; min-width: 50px; }
+  .pad-quick { flex-direction: row; align-items: stretch; height: var(--mb-h); bottom: 8px; }
+  .pad-quick .tool { height: 100%; }
+  .pad-quick .q-desk { flex-direction: column; justify-content: center; gap: 3px; width: 66px; padding: 0 4px; }
+  .pad-quick .q-desk small { font-size: 10.5px; line-height: 1.1; text-align: center; }
+  .pad-quick .q-clip { width: 48px; }
 }
 
 /* botão de sair da tela cheia nas outras telas */
