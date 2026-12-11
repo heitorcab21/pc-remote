@@ -872,6 +872,7 @@ function renderSettings() {
       installBtn,
       h('p', { class: 'note', html: 'No Chrome: menu ⋮ → <b>Adicionar à tela inicial</b>. Instalado, segure o ícone do app para ver as <b>ações rápidas</b> (Play/Pause, Mudo, Bloquear, Mouse...). Segure qualquer botão de um controle para criar um link/atalho dele.' }),
       HOSTED ? null : h('button', { class: 'secondary', onclick: () => location.href = `${info.pages_url || 'https://heitorcab21.github.io/pc-remote/'}#s=${encodeURIComponent(`https://${serverHost()}:${info.https_port}`)}&t=${TOKEN}` }, '📲 Abrir a versão instalável (GitHub)'),
+      HOSTED ? h('button', { class: 'secondary', onclick: scanQR }, '📷 Escanear QR code de outro PC') : null,
       h('button', { class: 'secondary', onclick: () => go('setup') }, HOSTED ? '🔁 Trocar de PC / baixar o programa do PC' : '⬇ Baixar o programa do PC (.exe)')),
     h('h2', {}, 'Sobre'), h('p', { class: 'note' }, `PC Remote · ${remotes.length} controles · conectado a ${serverHost()}. Sem anúncios, sem assinatura.`));
 }
@@ -918,6 +919,67 @@ async function installApp() {
     '<b>Android (Chrome):</b> toque no menu <b>⋮</b> → <b>Instalar app</b> (ou "Adicionar à tela inicial").<br><br>' +
     '<b>iPhone (Safari):</b> toque em <b>Compartilhar</b> → <b>Adicionar à Tela de Início</b>.' })));
 }
+// ---------- leitor de QR code com a câmera (dentro do app)
+function parsePairing(text) {
+  try {
+    const u = new URL(String(text).trim());
+    const hp = new URLSearchParams(u.hash.slice(1));
+    if (hp.get('s') && hp.get('t')) return { server: hp.get('s'), token: hp.get('t') }; // QR "App instalável"
+    const t = u.searchParams.get('t');                                                   // QR "Direto" (http://IP:8000/?t=)
+    if (t && /^https?:$/.test(u.protocol)) return { server: `https://${u.hostname}:${u.protocol === 'https:' && u.port ? u.port : 8443}`, token: t };
+  } catch { }
+  return null;
+}
+function onPaired(p, raw) {
+  if (!HOSTED) { location.href = raw; return; }
+  store.set('server', p.server.replace(/\/+$/, '')); store.set('token', p.token);
+  toast('PC encontrado! Conectando...');
+  setTimeout(() => { location.href = appBase(); }, 300);
+}
+async function scanQR() {
+  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
+    return toast('A câmera só abre no app instalado (página segura). Use a câmera do celular.', true);
+  let detector = null;
+  if ('BarcodeDetector' in window) {
+    try { const f = await BarcodeDetector.getSupportedFormats(); if (f.includes('qr_code')) detector = new BarcodeDetector({ formats: ['qr_code'] }); } catch { }
+  }
+  if (!detector) return toast('Este navegador não lê QR code. Use a câmera do celular ou digite o IP e o código.', true);
+  let stream = null, track = null, stopped = false, torch = false;
+  const video = h('video', { autoplay: true, playsinline: true, muted: true });
+  const msg = h('p', {}, 'Aponte a câmera para o QR code que aparece no PC');
+  const close = () => { stopped = true; if (stream) stream.getTracks().forEach((t) => t.stop()); overlay.remove(); };
+  const torchBtn = h('button', { class: 'secondary hidden', onclick: async () => {
+    torch = !torch; try { await track.applyConstraints({ advanced: [{ torch }] }); } catch { }
+    torchBtn.classList.toggle('on', torch);
+  } }, '🔦 Lanterna');
+  const overlay = h('div', { class: 'scanner' }, video, h('div', { class: 'scan-frame' }),
+    h('div', { class: 'scan-ui' }, msg, h('div', { class: 'row' }, torchBtn, h('button', { class: 'danger', onclick: close }, '✕ Cancelar'))));
+  document.body.append(overlay);
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false });
+  } catch (e) {
+    close();
+    return toast(e && e.name === 'NotAllowedError' ? 'Permita o acesso à câmera para escanear o QR code' : 'Não foi possível abrir a câmera', true);
+  }
+  if (stopped) { stream.getTracks().forEach((t) => t.stop()); return; }
+  video.srcObject = stream; track = stream.getVideoTracks()[0];
+  try { if (track.getCapabilities && track.getCapabilities().torch) torchBtn.classList.remove('hidden'); } catch { }
+  await video.play().catch(() => { });
+  const loop = async () => {
+    if (stopped) return;
+    try {
+      if (video.readyState >= 2) {
+        for (const c of await detector.detect(video)) {
+          const p = parsePairing(c.rawValue);
+          if (p) { buzz([30, 40, 30]); close(); return onPaired(p, c.rawValue); }
+          msg.textContent = '⚠️ Esse QR code não é do PC Remote';
+        }
+      }
+    } catch { }
+    setTimeout(loop, 150);
+  };
+  loop();
+}
 function renderSetup() {
   setTitle('PC Remote');
   connBanner(false);
@@ -941,14 +1003,16 @@ function renderSetup() {
       h('a', { class: 'primary big-btn', href: EXE_URL }, '⬇ Baixar PCRemote.exe'),
       h('p', { class: 'note', html: 'Não precisa instalar nada: abra o arquivo baixado. Se o Windows mostrar "O Windows protegeu o computador", clique em <b>Mais informações → Executar assim mesmo</b>. Quando o Firewall perguntar, clique em <b>Permitir</b>.' })),
     h('div', { class: 'card' }, h('h3', {}, '🔗 Conectar ao PC'),
+      h('button', { class: 'primary big-btn', onclick: scanQR }, '📷 Escanear QR code do PC'),
       h('ol', { class: 'note steps' },
-        h('li', {}, 'Abra o PCRemote.exe no PC. Ele mostra uma página com QR codes.'),
-        h('li', {}, 'Com o celular no mesmo Wi-Fi, escaneie o QR "App instalável".'),
+        h('li', {}, 'Abra o PCRemote.exe no PC (só na primeira vez: depois ele inicia sozinho com o Windows). Ele mostra uma página com QR codes; para abri-la de novo, clique no ícone do PC Remote perto do relógio.'),
+        h('li', {}, 'Com o celular no mesmo Wi-Fi, toque em "Escanear QR code do PC" e aponte para o QR.'),
         h('li', {}, 'Toque em "Autorizar este PC" e aceite o aviso do navegador.')),
       h('p', { class: 'note' }, 'Ou conecte digitando:'),
       h('div', { class: 'stack' }, addr, code, h('button', { class: 'secondary', onclick: connectManual }, 'Conectar')),
       SERVER ? h('button', { class: 'secondary', style: 'width:100%;margin-top:8px', onclick: () => go('home') }, '← Voltar aos controles') : null),
     h('p', { class: 'note', style: 'text-align:center', html: '<a href="https://github.com/heitorcab21/pc-remote" style="color:var(--accent2)">Código no GitHub</a>' }));
+  if (isStandalone()) { const c = [...view.querySelectorAll('.card')]; const connect = c[c.length - 1]; c[0].before(connect); }
 }
 
 async function init() {

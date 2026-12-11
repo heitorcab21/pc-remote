@@ -53,7 +53,7 @@ def load_config():
     cfg = {}
     if CONFIG_FILE.exists():
         try:
-            cfg = json.loads(CONFIG_FILE.read_text("utf-8"))
+            cfg = json.loads(CONFIG_FILE.read_text("utf-8-sig"))
         except Exception:
             cfg = {}
     cfg.setdefault("token", secrets.token_urlsafe(12))
@@ -631,7 +631,7 @@ def list_dir(path):
 # ---------------------------------------------------------------- persistência
 def read_json(f, default):
     try:
-        return json.loads(f.read_text("utf-8"))
+        return json.loads(f.read_text("utf-8-sig"))
     except Exception:
         return default
 
@@ -1057,7 +1057,41 @@ def build_app():
     r.add_static("/static/", STATIC, append_version=False)
     return app
 
-async def main(open_browser=True):
+PAIR_URL = lambda: f"http://localhost:{CFG['http_port']}/pair"
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+def save_config():
+    CONFIG_FILE.write_text(json.dumps(CFG, indent=2), "utf-8")
+
+def autostart_command():
+    if getattr(sys, "frozen", False):
+        return f'"{Path(sys.executable).resolve()}" --startup'
+    pyw = Path(sys.executable).with_name("pythonw.exe")
+    return f'"{pyw if pyw.exists() else sys.executable}" "{Path(__file__).resolve()}" --startup'
+
+def set_autostart(on):
+    """Liga/desliga 'Iniciar com o Windows' (chave Run do usuário, não precisa de administrador)."""
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+            if on:
+                winreg.SetValueEx(k, "PCRemote", 0, winreg.REG_SZ, autostart_command())
+            else:
+                try:
+                    winreg.DeleteValue(k, "PCRemote")
+                except FileNotFoundError:
+                    pass
+        CFG["autostart"] = bool(on)
+        save_config()
+    except OSError as e:
+        print("Não foi possível alterar o início automático:", e)
+
+def already_running():
+    with socket.socket() as s:
+        s.settimeout(0.5)
+        return s.connect_ex(("127.0.0.1", CFG["http_port"])) == 0
+
+async def main(stop, started, open_browser=True):
     app = build_app()
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
@@ -1072,30 +1106,83 @@ async def main(open_browser=True):
     ip, ips = pair_urls()
     url = f"http://{ip}:{CFG['http_port']}/?t={TOKEN}"
     print("=" * 60)
-    print("  PC Remote rodando!")
+    print(f"  PC Remote rodando! ({datetime.datetime.now():%d/%m/%Y %H:%M})")
     print(f"  No celular abra:  {url}")
     if https_ok:
         print(f"  Seguro (voz/NFC): https://{ip}:{CFG['https_port']}/?t={TOKEN}")
-    print(f"  QR code para o celular: http://localhost:{CFG['http_port']}/pair")
-    print("  Feche esta janela para desligar o servidor.")
+    print(f"  QR code para o celular: {PAIR_URL()}")
     print("=" * 60)
-    try:
-        import qrcode
-        qr = qrcode.QRCode(border=1)
-        qr.add_data(url)
-        qr.print_ascii(invert=True)
-    except Exception:
-        pass
+    started.set()
     if open_browser:
-        webbrowser.open(f"http://localhost:{CFG['http_port']}/pair")
-    await asyncio.Event().wait()
+        webbrowser.open(PAIR_URL())
+    await stop.wait()
+    await runner.cleanup()
+
+def run_tray(on_quit, startup):
+    """Ícone perto do relógio com o menu do PC Remote. Retorna False se não houver suporte."""
+    try:
+        import pystray
+        img = Image.open(STATIC / "icon-192.png")
+    except Exception:
+        return False
+    def quit_app(icon):
+        icon.stop()
+        on_quit()
+    menu = pystray.Menu(
+        pystray.MenuItem("Conectar celular (QR code)", lambda: webbrowser.open(PAIR_URL()), default=True),
+        pystray.MenuItem("Iniciar com o Windows", lambda: set_autostart(not CFG.get("autostart")),
+                         checked=lambda item: bool(CFG.get("autostart"))),
+        pystray.MenuItem("Abrir pasta de dados", lambda: os.startfile(DATA)),
+        pystray.Menu.SEPARATOR,
+        pystray.MenuItem("Sair (desligar o PC Remote)", quit_app),
+    )
+    icon = pystray.Icon("PCRemote", img, "PC Remote - rodando", menu)
+    def setup(i):
+        i.visible = True
+        if not startup:
+            try:
+                i.notify("Clique no ícone para conectar o celular. Ele também inicia sozinho com o Windows.", "PC Remote está rodando")
+            except Exception:
+                pass
+    icon.run(setup=setup)
+    return True
+
+def run():
+    startup = "--startup" in sys.argv
+    if already_running():  # já está aberto: só mostra o QR code
+        if not startup:
+            webbrowser.open(PAIR_URL())
+        return
+    # .exe: liga o início automático na primeira vez e atualiza o caminho se o arquivo mudou de lugar
+    CFG.setdefault("autostart", bool(getattr(sys, "frozen", False)))
+    if CFG["autostart"]:
+        set_autostart(True)
+    loop = asyncio.new_event_loop()
+    stop, started = asyncio.Event(), threading.Event()
+    def serve():
+        asyncio.set_event_loop(loop)
+        try:
+            loop.run_until_complete(main(stop, started, open_browser=not startup and "--no-browser" not in sys.argv))
+        except Exception as e:
+            print("Erro no servidor:", repr(e))
+            started.set()
+    t = threading.Thread(target=serve, daemon=True)
+    t.start()
+    started.wait(20)
+    if "--console" in sys.argv or not run_tray(lambda: loop.call_soon_threadsafe(stop.set), startup):
+        print("  Pressione Ctrl+C para desligar o servidor.")
+        try:
+            while t.is_alive():
+                t.join(0.5)
+        except KeyboardInterrupt:
+            loop.call_soon_threadsafe(stop.set)
+    t.join(5)
 
 if __name__ == "__main__":
+    if sys.stdout is None:  # .exe sem janela: registra em PCRemote-dados/log.txt
+        sys.stdout = sys.stderr = open(DATA / "log.txt", "a", encoding="utf-8", buffering=1)
     try:
         sys.stdout.reconfigure(encoding="utf-8")
     except Exception:
         pass
-    try:
-        asyncio.run(main(open_browser="--no-browser" not in sys.argv))
-    except KeyboardInterrupt:
-        pass
+    run()

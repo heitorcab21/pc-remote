@@ -18,7 +18,7 @@ jobs:
       - name: Instalar dependências
         run: pip install -r requirements.txt pyinstaller
       - name: Gerar PCRemote.exe
-        run: pyinstaller --noconfirm --onefile --name PCRemote --icon static/icon.ico --add-data "static;static" server.py
+        run: pyinstaller --noconfirm --onefile --noconsole --name PCRemote --icon static/icon.ico --add-data "static;static" --hidden-import pystray._win32 server.py
       - name: Publicar na página de Releases
         uses: softprops/action-gh-release@v2
         with:
@@ -30,3 +30,5 @@ jobs:
             - 📱 **Celular:** abra https://heitorcab21.github.io/pc-remote/ e toque em **Instalar app no celular**.
 
             Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações → Executar assim mesmo**. Quando o Firewall perguntar, clique em **Permitir**.
+
+            O PC Remote fica como um ícone perto do relógio e **inicia sozinho com o Windows** (dá para desligar no menu do ícone).
