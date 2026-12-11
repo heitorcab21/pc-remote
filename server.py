@@ -823,10 +823,12 @@ MIC_CABLES = [  # (saída onde o PC Remote toca, microfone que os programas deve
 ]
 MIC_STATE = {"active": 0}
 
-def mic_devices():
+def mic_devices(refresh=False):
     """Cabos virtuais encontrados: [{name, pick, index}] (prefere WASAPI, depois DirectSound, depois MME)."""
     try:
         import sounddevice as sd
+        if refresh and not MIC_STATE["active"]:
+            sd._terminate(); sd._initialize()
         devs, apis = sd.query_devices(), sd.query_hostapis()
     except Exception as e:
         print("Sem áudio:", repr(e))
@@ -849,8 +851,96 @@ def mic_devices():
     return [found[k] for k, _ in MIC_CABLES if k in found]
 
 async def mic_status(request):
-    return web.json_response({"devices": [{"name": d["name"], "pick": d["pick"]} for d in mic_devices()],
-                              "active": MIC_STATE["active"]})
+    devs = await run_blocking(mic_devices, True)
+    return web.json_response({"devices": [{"name": d["name"], "pick": d["pick"]} for d in devs],
+                              "active": MIC_STATE["active"], "install": CABLE_INSTALL})
+
+# Instala o VB-CABLE (cabo de áudio virtual gratuito da VB-Audio) baixando do site oficial.
+# O Windows pede confirmação (administrador) na tela do PC.
+CABLE_URL = "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack45.zip"
+CABLE_INSTALL = {"state": "idle", "msg": ""}
+
+def install_cable():
+    import zipfile, urllib.request
+    try:
+        CABLE_INSTALL.update(state="download", msg="Baixando o VB-CABLE do site oficial (vb-audio.com)...")
+        d = DATA / "vbcable"
+        d.mkdir(parents=True, exist_ok=True)
+        z = d / "VBCABLE_Driver_Pack45.zip"
+        req = urllib.request.Request(CABLE_URL, headers={"User-Agent": "PC-Remote"})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            z.write_bytes(r.read())
+        with zipfile.ZipFile(z) as zf:
+            zf.extractall(d)
+        exe = d / ("VBCABLE_Setup_x64.exe" if sys.maxsize > 2**32 else "VBCABLE_Setup.exe")
+        if not exe.exists():
+            raise RuntimeError("instalador não encontrado no pacote")
+        CABLE_INSTALL.update(state="confirm", msg="Confirme no PC: clique em Sim no aviso do Windows (e em Instalar, se ele perguntar).")
+        SEE_MASK_NOCLOSEPROCESS = 0x40
+        class SEI(ctypes.Structure):
+            _fields_ = [("cbSize", ctypes.c_ulong), ("fMask", ctypes.c_ulong), ("hwnd", wintypes.HWND),
+                        ("lpVerb", wintypes.LPCWSTR), ("lpFile", wintypes.LPCWSTR), ("lpParameters", wintypes.LPCWSTR),
+                        ("lpDirectory", wintypes.LPCWSTR), ("nShow", ctypes.c_int), ("hInstApp", wintypes.HINSTANCE),
+                        ("lpIDList", ctypes.c_void_p), ("lpClass", wintypes.LPCWSTR), ("hkeyClass", wintypes.HKEY),
+                        ("dwHotKey", wintypes.DWORD), ("hIcon", wintypes.HANDLE), ("hProcess", wintypes.HANDLE)]
+        sei = SEI(cbSize=ctypes.sizeof(SEI), fMask=SEE_MASK_NOCLOSEPROCESS, lpVerb="runas", lpFile=str(exe),
+                  lpParameters="-i -h", lpDirectory=str(d), nShow=1)
+        if not ctypes.windll.shell32.ShellExecuteExW(ctypes.byref(sei)):
+            raise RuntimeError("instalação cancelada no PC")
+        CABLE_INSTALL.update(state="installing", msg="Instalando o microfone virtual...")
+        ctypes.windll.kernel32.WaitForSingleObject(sei.hProcess, 180000)
+        ctypes.windll.kernel32.CloseHandle(sei.hProcess)
+        time.sleep(2)
+        if mic_devices(True):
+            CABLE_INSTALL.update(state="done", msg="Pronto! Microfone virtual instalado.")
+        else:
+            CABLE_INSTALL.update(state="reboot", msg="Instalado. Reinicie o PC para o microfone virtual aparecer.")
+    except Exception as e:
+        CABLE_INSTALL.update(state="error", msg=f"Não deu para instalar: {e}")
+
+async def mic_install(request):
+    if CABLE_INSTALL["state"] not in ("download", "confirm", "installing"):
+        threading.Thread(target=install_cable, daemon=True).start()
+    return web.json_response({"ok": True})
+
+# ------------------------------------------------------------ caixa de texto no PC → abre o teclado do celular
+class GUITHREADINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.DWORD), ("flags", wintypes.DWORD), ("hwndActive", wintypes.HWND),
+                ("hwndFocus", wintypes.HWND), ("hwndCapture", wintypes.HWND), ("hwndMenuOwner", wintypes.HWND),
+                ("hwndMoveSize", wintypes.HWND), ("hwndCaret", wintypes.HWND), ("rcCaret", wintypes.RECT)]
+
+def text_caret():
+    """(janela, x, y) do cursor de texto piscando no programa da frente, ou None."""
+    fg = user32.GetForegroundWindow()
+    if not fg:
+        return None
+    tid = user32.GetWindowThreadProcessId(fg, None)
+    gi = GUITHREADINFO(cbSize=ctypes.sizeof(GUITHREADINFO))
+    if not user32.GetGUIThreadInfo(tid, ctypes.byref(gi)) or not gi.hwndCaret:
+        return None
+    return (int(gi.hwndCaret), gi.rcCaret.left, gi.rcCaret.top)
+
+async def caret_watch():
+    last = None
+    while True:
+        await asyncio.sleep(0.25)
+        if not CLIENTS:
+            last = None
+            continue
+        try:
+            c = text_caret()
+        except Exception:
+            c = None
+        on = c is not None
+        key = (on, c[0] if c else None)
+        if key != (last or (None, None)):
+            if last is not None:
+                for ws in list(CLIENTS):
+                    try:
+                        await ws.send_json({"t": "caret", "on": on})
+                    except Exception:
+                        pass
+            last = key
 
 async def mic_handler(request):
     """WebSocket: 1ª mensagem texto {"rate": 48000, "device": "..."}; depois binário PCM int16 mono."""
@@ -873,7 +963,7 @@ async def mic_handler(request):
         rate = int(cfg.get("rate") or 48000)
         dev = next((d for d in devs if d["name"] == cfg.get("device")), devs[0])
         ch = dev["ch"]
-        prebuf, maxbuf = int(rate * 0.06) * 2, int(rate * 0.30) * 2   # 60 ms de folga, no máximo 300 ms de atraso
+        prebuf, maxbuf = int(rate * 0.04) * 2, int(rate * 0.16) * 2   # 40 ms de folga, no máximo 160 ms de atraso
 
         def callback(outdata, frames, _time, _status):
             need = frames * 2
@@ -1176,6 +1266,7 @@ def build_app():
     r.add_get("/ws", ws_handler)
     r.add_get("/mic", mic_handler)
     r.add_get("/api/mic", mic_status)
+    r.add_post("/api/mic/install", mic_install)
     r.add_get("/mjpeg", mjpeg)
     r.add_get("/shot", shot)
     r.add_get("/a/{act:.+}", action_url)
@@ -1256,7 +1347,9 @@ async def main(stop, started, open_browser=True):
     started.set()
     if open_browser:
         webbrowser.open(PAIR_URL())
+    watcher = asyncio.ensure_future(caret_watch())
     await stop.wait()
+    watcher.cancel()
     await runner.cleanup()
 
 def run_window(on_quit, startup):
@@ -1366,6 +1459,13 @@ def run_window(on_quit, startup):
         return tk.Button(btns, text=text, command=cmd, fg=FG, bg=color, activebackground=color, activeforeground=FG,
                          relief="flat", font=(F, 11), padx=16, pady=7, cursor="hand2")
     mkbtn("Esconder (continua rodando)", hide).pack(side="left", padx=6)
+    cable_btn = None
+    if not mic_devices():
+        def do_install():
+            if CABLE_INSTALL["state"] not in ("download", "confirm", "installing"):
+                threading.Thread(target=install_cable, daemon=True).start()
+        cable_btn = mkbtn("🎤 Instalar microfone virtual", do_install, "#1e6fd9")
+        cable_btn.pack(side="left", padx=6)
     mkbtn("Sair", quit_all, "#8e2424").pack(side="left", padx=6)
     root.protocol("WM_DELETE_WINDOW", hide)
 
@@ -1392,6 +1492,8 @@ def run_window(on_quit, startup):
             status.config(text=f"Celular conectado ({n}){mic}", fg=GREEN)
         else:
             status.config(text="Nenhum celular conectado ainda: escaneie um QR code abaixo", fg=MUTED)
+        if cable_btn is not None and CABLE_INSTALL["state"] != "idle":
+            cable_btn.config(text=CABLE_INSTALL["msg"][:60], state="disabled" if CABLE_INSTALL["state"] in ("download", "confirm", "installing") else "normal")
         try:
             while True:
                 m = UI_QUEUE.get_nowait()

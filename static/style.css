@@ -102,12 +102,16 @@ h2 button { background: none; border: 0; color: var(--accent2); font-size: 13px;
 .keys .btn, .mods .btn { min-height: 48px; font-size: 14px; }
 .live { min-height: 96px; font-size: 17px; resize: none; }
 #kbBar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel); border-top: 1px solid var(--line);
-  padding: 6px; z-index: 8; display: flex; flex-direction: column; gap: 6px; }
+  padding: 6px; z-index: 8; display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; }
 #kbBar .kb-row { display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; }
 #kbBar .kb-row .btn { min-height: 40px; min-width: 46px; flex: 0 0 auto; font-size: 13px; padding: 4px 8px; }
 #kbBar textarea { min-height: 42px; resize: none; }
 #kbBar:not(.typing) .kb-row { display: none; }
 #kbBar:not(.more) .kb-row .extra { display: none; }
+#kbBar .kb-row { flex: 0 0 100%; }
+#kbBar .kb-box { flex: 1 1 auto; min-width: 0; }
+#kbBar .kb-side { flex: 0 0 auto; min-width: 48px; min-height: 42px; font-size: 19px; padding: 0 10px; }
+#kbMic.on { background: var(--red); animation: pulse 1.2s infinite; }
 #scrollStrip.edge-up { background: linear-gradient(180deg, rgba(67,160,71,.45), rgba(255,255,255,.04) 30%); }
 #scrollStrip.edge-down { background: linear-gradient(0deg, rgba(67,160,71,.45), rgba(255,255,255,.04) 30%); }
 #scrollStrip::before, #scrollStrip::after { content: ''; position: absolute; left: 6px; right: 6px; height: 0; border-top: 1px dashed #3a424b; }
@@ -234,11 +238,12 @@ label.check input { width: 22px; height: 22px; accent-color: var(--accent); }
   .mouse-cluster { width: min(28vw, 225px); }
   .mirror-tools { padding: 4px 6px; gap: 4px; flex-wrap: nowrap; overflow-x: auto; }
   .mirror-tools select, .mirror-tools button { padding: 5px 8px; flex: 0 0 auto; }
-  #kbBar { flex-direction: row; align-items: center; padding: 4px; gap: 6px; }
-  #kbBar .kb-row { flex: 1; min-width: 0; padding-right: 6px; border-right: 1px solid var(--line); }
+  #kbBar { flex-direction: row; flex-wrap: nowrap; align-items: center; padding: 4px; gap: 6px; }
+  #kbBar .kb-row { flex: 1 1 0; min-width: 0; padding-right: 6px; border-right: 1px solid var(--line); }
   #kbBar .kb-box { flex: 1 1 auto; }
   #kbBar textarea { min-height: 38px; height: 38px; padding: 6px 10px; }
-  #kbBar.typing .kb-box { flex: 0 0 34%; }
+  #kbBar.typing .kb-box { flex: 0 0 30%; }
+  #kbBar .kb-side { min-height: 38px; height: 38px; min-width: 44px; }
   #kbBar .kb-row .btn { min-height: 38px; }
   .mic { width: 96px; height: 96px; font-size: 40px; margin: 8px auto; }
 }

@@ -54,8 +54,8 @@ Dica: **segure qualquer botão** para adicioná-lo às ações rápidas, gravar 
 
 Controle **🎤 Celular como microfone do PC** (no app instalável). O áudio vai para um cabo de áudio virtual e os programas do PC (Claude, Discord, Meet, jogos) usam como microfone:
 
-1. Instale no PC o **VB-CABLE** (grátis, vb-audio.com/Cable) → reinicie.
-2. No app, toque no 🎤. No programa do PC escolha o microfone **CABLE Output (VB-Audio Virtual Cable)**.
+1. Na janela do PC Remote (ou no app, na tela do microfone) toque em **Instalar microfone virtual**: o PC baixa o **VB-CABLE** (grátis, site oficial vb-audio.com) e o Windows pede para clicar em **Sim** na tela do PC. Se pedir, reinicie.
+2. No app, toque no 🎤 (também fica ao lado da caixa de digitar no Mouse: toque liga/desliga, segure para falar só enquanto segura). No programa do PC escolha o microfone **CABLE Output (VB-Audio Virtual Cable)**.
 
 ## Segurança
 O endereço tem um código secreto (`?t=...`), guardado em `PCRemote-dados/config.json` (ao lado do .exe) ou `data/config.json` (rodando pelo código). Só quem tem esse código controla o PC. Para trocar o código, apague esse `config.json` e reinicie (vai precisar escanear o QR de novo).

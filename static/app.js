@@ -18,7 +18,7 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('pcr.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { localStorage.setItem('pcr.' + k, JSON.stringify(v)); },
 };
-const settings = Object.assign({ sens: 1.6, accel: 0.8, scroll: 1.0, natural: false, vibrate: true, tapClick: true, autoFull: true, fillNotch: true, micEcho: true, micNoise: true, micGain: 1,
+const settings = Object.assign({ sens: 1.6, accel: 0.8, scroll: 1.0, natural: false, vibrate: true, tapClick: true, autoFull: true, autoKb: true, fillNotch: true, micEcho: true, micNoise: true, micGain: 1,
   mirrorQ: 'med', mirrorFps: 12 }, store.get('settings', {}));
 const saveSettings = () => store.set('settings', settings);
 const applyNotch = () => document.body.classList.toggle('nofill', !settings.fillNotch);
@@ -91,6 +91,18 @@ function onMsg(d) {
   else if (d.t === 'done' && d.msg) toast(d.msg);
   else if (d.t === 'error') toast(d.msg, true);
   else if (d.t === 'voice') voiceListeners.forEach((f) => f(d));
+  else if (d.t === 'caret') onPcCaret(d.on);
+}
+// o PC avisa quando aparece/some o cursor de texto (clicou numa caixa de texto)
+let lastPadTouch = 0, kbAutoOpened = false;
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest?.('#kbBar')) lastPadTouch = Date.now(); }, true);
+function onPcCaret(on) {
+  if (!settings.autoKb || !kbDock) return;
+  const ta = $('#globalKb');
+  if (on && document.activeElement !== ta && Date.now() - lastPadTouch < 4000) {
+    ta.focus(); try { navigator.virtualKeyboard?.show(); } catch { }
+    kbAutoOpened = true;
+  } else if (!on && kbAutoOpened && document.activeElement === ta) { ta.blur(); kbAutoOpened = false; }
 }
 function act(a, confirmMsg) {
   if (!a) return;
@@ -416,6 +428,8 @@ function autoFullscreen() {
   document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => { autoFull = true; }).catch(() => { });
 }
 document.addEventListener('touchend', autoFullscreen, { passive: true, capture: true });
+document.addEventListener('pointerup', autoFullscreen, { passive: true, capture: true });
+document.addEventListener('click', autoFullscreen, { passive: true, capture: true });
 matchMedia('(orientation: portrait)').addEventListener('change', (e) => {
   if (e.matches && autoFull && document.fullscreenElement) { autoFull = false; document.exitFullscreen().catch(() => { }); }
 });
@@ -613,8 +627,18 @@ function setupKbBar() {
   bar.addEventListener('mousedown', (e) => { if (e.target !== ta) e.preventDefault(); });
   // tocar fora da barra (trackpad, botões do mouse...) fecha o teclado do celular
   document.addEventListener('pointerdown', (e) => {
-    if (document.activeElement === ta && !bar.contains(e.target)) ta.blur();
+    if (document.activeElement === ta && !bar.contains(e.target)) { ta.blur(); kbAutoOpened = false; }
   }, true);
+  // 🎤: toque liga/desliga; segurar = fala só enquanto segura
+  const micB = $('#kbMic'); let micDownT = 0, micWasOn = false;
+  micB.addEventListener('pointerdown', (e) => { e.preventDefault(); micDownT = Date.now(); micWasOn = mic.on || mic.starting; if (!micWasOn) micStart(); });
+  micB.addEventListener('pointerup', () => {
+    const held = Date.now() - micDownT > 450;
+    if (micWasOn) micStop(); else if (held) micStop();   // segurou = só enquanto segurava
+  });
+  micB.addEventListener('contextmenu', (e) => e.preventDefault());
+  mic.listeners.add((lvl) => { if (lvl !== true) micB.classList.toggle('on', mic.on || mic.starting); });
+  $('#kbWin').onclick = () => { buzz(); pressWithMods('win'); };
 }
 let kbDock = false;   // faixa de digitar fixa (trackpad)
 function toggleKb(show, focus = true) {
@@ -663,7 +687,7 @@ async function micStart(device) {
   const node = new AudioWorkletNode(ctx, 'pcr-mic');
   const silent = ctx.createGain(); silent.gain.value = 0;
   src.connect(node); node.connect(silent).connect(ctx.destination);
-  const CH = Math.round(ctx.sampleRate * 0.02);   // envia de 20 em 20 ms
+  const CH = Math.round(ctx.sampleRate * 0.01);   // envia de 10 em 10 ms (menor atraso)
   let pend = new Int16Array(CH), n = 0, peak = 0;
   node.port.onmessage = (e) => {
     const f = e.data, g = settings.micGain;
@@ -673,7 +697,7 @@ async function micStart(device) {
       pend[n++] = v * 32767;
       if (n === CH) {
         const w = mic.ws;
-        if (w && w.readyState === 1 && w.bufferedAmount < 64000) w.send(pend.buffer);
+        if (w && w.readyState === 1 && w.bufferedAmount < 16000) w.send(pend.buffer);   // rede lenta: descarta em vez de atrasar
         pend = new Int16Array(CH); n = 0;
         mic.level = mic.level * 0.6 + peak * 0.4; peak = 0;
         mic.listeners.forEach((l) => l(true));
@@ -692,7 +716,7 @@ function micConnect(rate) {
     if (d.t === 'ok') { mic.on = true; mic.starting = false; mic.pick = d.pick; mic.device = d.device; buzz(20); micNotify(); }
     else if (d.t === 'error') {
       micStop(false);
-      if (d.msg === 'nocable') { toast('Falta o microfone virtual no PC (veja as instruções)', true); }
+      if (d.msg === 'nocable') { toast('Falta instalar o microfone virtual no PC', true); go('mic'); }
       else toast('Microfone: ' + d.msg, true);
     }
   };
@@ -724,10 +748,27 @@ function viewMic() {
   const meter = h('div', { class: 'meter' }, h('div', { class: 'meter-fill' }));
   const sel = h('select', { onchange: () => { mic.device = sel.value; if (mic.on) { micStop(false); micStart(sel.value); } } });
   const pickNote = h('p', { class: 'note' });
+  let installBtn, installMsg;
   const help = h('div', { class: 'card hidden' },
     h('b', {}, '⚠️ Falta o microfone virtual no PC'),
-    h('p', { class: 'note', html: 'O Windows não deixa um programa criar microfone sozinho; é preciso um “cabo de áudio virtual” (grátis):<br>1. No PC, baixe o <b>VB-CABLE</b> em <b>vb-audio.com/Cable</b><br>2. Extraia o zip, clique com o botão direito em <b>VBCABLE_Setup_x64.exe</b> → <b>Executar como administrador</b> → <b>Install Driver</b><br>3. Reinicie o PC e volte aqui. (O VoiceMeeter também serve.)' }),
+    h('p', { class: 'note', html: 'O Windows precisa de um “cabo de áudio virtual” (grátis, <b>VB-CABLE</b>) para o celular virar microfone. É só uma vez:' }),
+    installBtn = h('button', { onclick: () => install() }, '⬇ Instalar o microfone virtual no PC'),
+    installMsg = h('p', { class: 'note' }, 'O PC baixa do site oficial (vb-audio.com) e o Windows pede para você clicar em Sim na tela do PC.'),
     h('button', { class: 'secondary', onclick: () => refresh() }, '🔄 Verificar de novo'));
+  async function install() {
+    try { await api('/api/mic/install', { json: {} }); } catch { toast('Atualize o programa do PC (.exe) para instalar por aqui', true); return; }
+    installBtn.disabled = true;
+    const poll = async () => {
+      if (current !== 'mic') return;
+      const r = await api('/api/mic').catch(() => null);
+      if (!r) return setTimeout(poll, 1500);
+      installMsg.textContent = r.install?.msg || '';
+      if (r.devices.length) { toast('Microfone virtual pronto!'); refresh(); return; }
+      if (['download', 'confirm', 'installing'].includes(r.install?.state)) setTimeout(poll, 1200);
+      else installBtn.disabled = false;
+    };
+    poll();
+  }
   const fill = $('.meter-fill', meter);
   const draw = (levelOnly) => {
     fill.style.width = Math.min(100, Math.round(mic.level * 140)) + '%';
@@ -1109,7 +1150,8 @@ function renderSettings() {
     h('h2', {}, 'Mouse'), h('div', { class: 'stack' },
       slider('Sensibilidade', 'sens', 0.5, 4, 0.1), slider('Aceleração', 'accel', 0, 2, 0.1), slider('Velocidade da rolagem', 'scroll', 0.2, 3, 0.1),
       check('Inverter direção da rolagem', 'natural'), check('Toque no trackpad = clique', 'tapClick'),
-      check('Celular deitado: tela cheia automática (esconde a barra do navegador)', 'autoFull')),
+      check('Celular deitado: tela cheia automática (esconde a barra do navegador)', 'autoFull'),
+      check('Abrir o teclado do celular quando clicar numa caixa de texto no PC', 'autoKb')),
     h('h2', {}, 'Tela'), h('div', { class: 'stack' },
       check('Preencher a área da câmera (sem bordas pretas com o celular deitado)', 'fillNotch', applyNotch),
       h('p', { class: 'note', html: 'Funciona em tela cheia (toque no ⛶ ou na tela com o celular deitado). Se ainda ficar borda preta no Samsung: Configurações do Android → <b>Tela</b> → <b>Aplicativos em tela cheia</b> (ou <b>Recorte da câmera</b>) → <b>PC Remote</b> → <b>Tela cheia</b>.' })),
