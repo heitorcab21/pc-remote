@@ -354,3 +354,8 @@ label.check input { width: 22px; height: 22px; accent-color: var(--accent); }
 @media not ((orientation: landscape) and (max-height: 560px)) {
   .pad-quick { flex-direction: column-reverse; align-items: flex-start; }
 }
+
+/* botão de sair da tela cheia nas outras telas */
+#fsExitBtn { background: #4fc3f7; color: #00243a; border: 1px solid #81d4fa; border-radius: 999px; padding: 7px 12px;
+  font-weight: 700; font-size: 13px; white-space: nowrap; flex: 0 0 auto; margin-left: 6px; cursor: pointer; }
+#fsExitBtn.hidden { display: none; }

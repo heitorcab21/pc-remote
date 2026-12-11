@@ -212,6 +212,13 @@ const view = $('#view');
 const setTitle = (t) => $('#title').textContent = t;
 const favs = new Set(store.get('favs', ['trackpad', 'keyboard', 'media', 'mirror']));
 
+// fora da tela Mouse e teclado, em tela cheia: botão azul no alto para sair dela
+function updFsExit() {
+  const b = $('#fsExitBtn'); if (!b) return;
+  b.classList.toggle('hidden', !document.fullscreenElement || document.body.classList.contains('fullview'));
+}
+document.addEventListener('fullscreenchange', updFsExit);
+$('#fsExitBtn').onclick = () => { buzz(); document.exitFullscreen?.().catch(() => { }); };
 function go(id, push = true) {
   if (cleanup) { try { cleanup(); } catch { } cleanup = null; }
   current = id;
@@ -219,6 +226,7 @@ function go(id, push = true) {
   document.body.classList.remove('fullview');
   if (kbDock) dockKb(false);
   $('#back').style.visibility = id === 'home' ? 'hidden' : 'visible';
+  setTimeout(updFsExit, 0);
   if (push) history.pushState({ id }, '', '#' + id);
   if (id === 'home') return renderHome();
   if (id === 'settings') return renderSettings();
@@ -717,6 +725,23 @@ function setupKbBar() {
   ta.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== ta) bar.classList.remove('typing'); }, 120));
   // tocar nas teclas da barra não tira o foco da caixa de texto (o teclado do celular continua aberto)
   bar.addEventListener('mousedown', (e) => { if (e.target !== ta) e.preventDefault(); });
+  // abaixou o teclado do celular: a caixa perde o foco e a faixa volta ao normal
+  let kbBase = 0, kbSeenOpen = false, kbOrient = screen.orientation?.type;
+  const viewH = () => Math.min(window.innerHeight, window.visualViewport?.height || 1e9);
+  const kbWatch = () => {
+    const o = screen.orientation?.type;
+    if (o !== kbOrient) { kbOrient = o; kbBase = 0; kbSeenOpen = false; }
+    const vh = viewH();
+    if (document.activeElement !== ta) { kbBase = Math.max(kbBase, vh); kbSeenOpen = false; return; }
+    if (!kbBase) kbBase = vh;
+    if (vh < kbBase * 0.8) kbSeenOpen = true;
+    else if (kbSeenOpen && vh > kbBase * 0.9) { kbSeenOpen = false; ta.blur(); kbAutoOpened = false; bar.classList.remove('typing', 'more'); }
+    kbBase = Math.max(kbBase, vh);
+  };
+  window.addEventListener('resize', kbWatch); window.visualViewport?.addEventListener('resize', kbWatch);
+  navigator.virtualKeyboard?.addEventListener?.('geometrychange', (e) => {
+    if (document.activeElement === ta && e.target.boundingRect?.height === 0 && kbSeenOpen) { kbSeenOpen = false; ta.blur(); bar.classList.remove('typing', 'more'); }
+  });
   // tocar fora da barra (trackpad, botões do mouse...) fecha o teclado do celular
   document.addEventListener('pointerdown', (e) => {
     if (document.activeElement === ta && !bar.contains(e.target)) { ta.blur(); kbAutoOpened = false; }
