@@ -359,3 +359,5 @@ label.check input { width: 22px; height: 22px; accent-color: var(--accent); }
 #fsExitBtn { background: #4fc3f7; color: #00243a; border: 1px solid #81d4fa; border-radius: 999px; padding: 7px 12px;
   font-weight: 700; font-size: 13px; white-space: nowrap; flex: 0 0 auto; margin-left: 6px; cursor: pointer; }
 #fsExitBtn.hidden { display: none; }
+
+#kbBar .kb-row .btn.cc { color: #4cc2ff; font-weight: 700; }

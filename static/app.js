@@ -713,7 +713,12 @@ function setupKbBar() {
   // só o que o teclado do celular não tem; o resto fica no ⋯
   const more = h('button', { class: 'btn', title: 'Mais teclas', onclick: () => { bar.classList.toggle('more'); more.classList.toggle('on'); } }, '⋯');
   const x = (el) => { el.classList.add('extra'); return el; };
-  row.append(...['ctrl', 'alt', 'shift', 'win'].map(modBtn), k('Esc', 'esc'), k('Tab', 'tab'), k('◀', 'left'), k('▲', 'up'), k('▼', 'down'), k('▶', 'right'), more,
+  // copiar e colar a um toque, antes das teclas especiais
+  const cc = (label, combo, title) => {
+    const b = h('button', { class: 'btn cc', title, onclick: () => { buzz(); send({ t: 'key', k: combo }); } }, label);
+    b.addEventListener('mousedown', (e) => e.preventDefault()); return b;
+  };
+  row.append(cc('Ctrl+C', 'ctrl+c', 'Copiar (Ctrl+C)'), cc('Ctrl+V', 'ctrl+v', 'Colar (Ctrl+V)'), ...['ctrl', 'alt', 'shift', 'win'].map(modBtn), k('Esc', 'esc'), k('Tab', 'tab'), k('◀', 'left'), k('▲', 'up'), k('▼', 'down'), k('▶', 'right'), more,
     ...[k('Del', 'delete'), k('Home', 'home'), k('End', 'end'), k('PgUp', 'pageup'), k('PgDn', 'pagedown'),
       ...Array.from({ length: 12 }, (_, i) => k('F' + (i + 1), 'f' + (i + 1))),
       h('button', { class: 'btn', title: 'Fechar teclado', onclick: () => toggleKb() }, '✕')].map(x));
