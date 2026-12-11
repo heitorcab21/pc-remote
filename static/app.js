@@ -718,7 +718,7 @@ function setupKbBar() {
     const b = h('button', { class: 'btn cc', title, onclick: () => { buzz(); send({ t: 'key', k: combo }); } }, label);
     b.addEventListener('mousedown', (e) => e.preventDefault()); return b;
   };
-  row.append(cc('Ctrl+C', 'ctrl+c', 'Copiar (Ctrl+C)'), cc('Ctrl+V', 'ctrl+v', 'Colar (Ctrl+V)'), cc('Ctrl+Alt+Del', 'ctrl+shift+esc', 'Gerenciador de Tarefas (o Windows não deixa mandar Ctrl+Alt+Del de verdade)'), ...['ctrl', 'alt', 'shift', 'win'].map(modBtn), k('Esc', 'esc'), k('Tab', 'tab'), k('◀', 'left'), k('▲', 'up'), k('▼', 'down'), k('▶', 'right'), more,
+  row.append(cc('Ctrl+C', 'ctrl+c', 'Copiar (Ctrl+C)'), cc('Ctrl+V', 'ctrl+v', 'Colar (Ctrl+V)'), ...['ctrl', 'alt', 'shift', 'win'].map(modBtn), k('Esc', 'esc'), k('Tab', 'tab'), k('◀', 'left'), k('▲', 'up'), k('▼', 'down'), k('▶', 'right'), more,
     ...[k('Del', 'delete'), k('Home', 'home'), k('End', 'end'), k('PgUp', 'pageup'), k('PgDn', 'pagedown'),
       ...Array.from({ length: 12 }, (_, i) => k('F' + (i + 1), 'f' + (i + 1))),
       h('button', { class: 'btn', title: 'Fechar teclado', onclick: () => toggleKb() }, '✕')].map(x));
@@ -771,6 +771,9 @@ function setupKbBar() {
   $('#kbWin').addEventListener('pointerdown', (e) => { e.preventDefault(); noKb(); });
   $('#kbAltTab').addEventListener('pointerdown', (e) => { e.preventDefault(); noKb(); });
   $('#kbAltTab').onclick = () => { noKb(); buzz(); send({ t: 'key', k: 'ctrl+alt+tab' }); };
+  // o Windows não deixa outro programa mandar Ctrl+Alt+Del: abre direto o Gerenciador de Tarefas
+  $('#kbCad').addEventListener('pointerdown', (e) => { e.preventDefault(); noKb(); });
+  $('#kbCad').onclick = () => { noKb(); buzz(); send({ t: 'key', k: 'ctrl+shift+esc' }); };
   $('#kbWin').onclick = () => { noKb(); buzz(); pressWithMods('win'); };
 }
 let kbDock = false;   // faixa de digitar fixa (trackpad)
