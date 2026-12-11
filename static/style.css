@@ -3,7 +3,17 @@
   --text: #e8eaed; --muted: #9aa3ad; --accent: #43a047; --accent2: #66bb6a;
   --red: #c62828; --blue: #1e6fd9; --radius: 14px;
   --safe-b: env(safe-area-inset-bottom, 0px);
+  /* área da câmera (notch) nas laterais com o celular deitado */
+  --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px);
 }
+/* fundo e trackpad ocupam a área da câmera; botões e textos ficam fora dela */
+#bar { padding-left: max(8px, var(--safe-l)) !important; padding-right: max(8px, var(--safe-r)) !important; }
+main { padding-left: max(12px, var(--safe-l)) !important; padding-right: max(12px, var(--safe-r)) !important; }
+#kbBar { padding-left: max(6px, var(--safe-l)) !important; padding-right: max(6px, var(--safe-r)) !important; }
+/* opção desligada: deixa a área da câmera vazia (bordas pretas) */
+body.nofill { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); background: #000; }
+body.nofill #kbBar { left: env(safe-area-inset-left, 0px); right: env(safe-area-inset-right, 0px); }
+body.nofill { --safe-l: 0px; --safe-r: 0px; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overscroll-behavior: none; }
@@ -100,6 +110,13 @@ h2 button { background: none; border: 0; color: var(--accent2); font-size: 13px;
 #kbBar .kb-row { display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; }
 #kbBar .kb-row .btn { min-height: 40px; min-width: 46px; flex: 0 0 auto; font-size: 13px; padding: 4px 8px; }
 #kbBar textarea { min-height: 42px; resize: none; }
+#kbBar:not(.typing) .kb-row { display: none; }     /* teclas especiais só enquanto digita */
+#kbBar .kb-box { position: relative; display: flex; }
+#kbBar .kb-box textarea { flex: 1; min-width: 0; }
+.kb-hint { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: var(--muted);
+  pointer-events: none; font-size: 14px; }
+#kbBar:not(.typing) .kb-hint { display: flex; }
+#kbBar:not(.typing) textarea { color: transparent; caret-color: transparent; }
 
 /* mirror */
 .mirror-tools { display: flex; gap: 6px; padding: 8px; flex-wrap: wrap; background: var(--panel); border-bottom: 1px solid var(--line); }
@@ -212,8 +229,16 @@ label.check input { width: 22px; height: 22px; accent-color: var(--accent); }
   .mirror-tools { padding: 4px 6px; gap: 4px; flex-wrap: nowrap; overflow-x: auto; }
   .mirror-tools select, .mirror-tools button { padding: 5px 8px; flex: 0 0 auto; }
   #kbBar { flex-direction: row; align-items: center; padding: 4px; gap: 6px; }
-  #kbBar .kb-row { flex: 1; min-width: 0; }
-  #kbBar textarea { flex: 0 0 30%; min-height: 38px; height: 38px; padding: 6px 10px; }
+  #kbBar .kb-row { flex: 1; min-width: 0; padding-right: 6px; border-right: 1px solid var(--line); }
+  #kbBar .kb-box { flex: 1 1 auto; }
+  #kbBar textarea { min-height: 38px; height: 38px; padding: 6px 10px; }
+  #kbBar.typing .kb-box { flex: 0 0 34%; }
   #kbBar .kb-row .btn { min-height: 38px; }
   .mic { width: 96px; height: 96px; font-size: 40px; margin: 8px auto; }
 }
+
+/* controles do trackpad e do espelhamento fora da área da câmera */
+.pad-tools { left: max(8px, var(--safe-l)); }
+#scrollStrip { right: max(8px, var(--safe-r)); }
+.mouse-cluster { right: max(8px, var(--safe-r)); }
+.mirror-tools { padding-left: max(8px, var(--safe-l)); padding-right: max(8px, var(--safe-r)); }

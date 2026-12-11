@@ -18,9 +18,11 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('pcr.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { localStorage.setItem('pcr.' + k, JSON.stringify(v)); },
 };
-const settings = Object.assign({ sens: 1.6, accel: 0.8, scroll: 1.0, natural: false, vibrate: true, tapClick: true, autoFull: true,
+const settings = Object.assign({ sens: 1.6, accel: 0.8, scroll: 1.0, natural: false, vibrate: true, tapClick: true, autoFull: true, fillNotch: true,
   mirrorQ: 'med', mirrorFps: 12 }, store.get('settings', {}));
 const saveSettings = () => store.set('settings', settings);
+const applyNotch = () => document.body.classList.toggle('nofill', !settings.fillNotch);
+applyNotch();
 const buzz = (ms = 12) => { if (settings.vibrate && navigator.vibrate) navigator.vibrate(ms); };
 const fmtBytes = (b) => b == null ? '' : b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(0) + ' KB' : b < 1073741824 ? (b / 1048576).toFixed(1) + ' MB' : (b / 1073741824).toFixed(2) + ' GB';
 
@@ -138,8 +140,18 @@ function attachLive(ta) {
   ta.setAttribute('autocorrect', 'off');
   ta.addEventListener('focus', () => setTimeout(() => { if (!ta.value.startsWith(SENT)) reset(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 0));
   ta.addEventListener('keydown', (e) => {
-    const special = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Escape: 'esc', Tab: 'tab', Delete: 'delete', Home: 'home', End: 'end' };
-    if (special[e.key]) { e.preventDefault(); pressWithMods(special[e.key]); }
+    const special = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Escape: 'esc', Tab: 'tab', Delete: 'delete',
+      Home: 'home', End: 'end', PageUp: 'pageup', PageDown: 'pagedown', Insert: 'insert' };
+    let key = special[e.key] || (/^F([1-9]|1[0-2])$/.test(e.key) ? e.key.toLowerCase() : null);
+    const hw = [e.ctrlKey && 'ctrl', e.altKey && 'alt', e.metaKey && 'win'].filter(Boolean);
+    if (!key && hw.length && e.key.length === 1) {   // Ctrl+C, Alt+Tab etc. do teclado do celular
+      const c = e.key.toLowerCase(); key = /[a-z0-9]/.test(c) ? c : (CHAR_KEY[c] || null);
+    }
+    if (!key && hw.length && (e.key === 'Enter' || e.key === 'Backspace')) key = e.key.toLowerCase();
+    if (!key) return;
+    e.preventDefault();
+    const all = [...new Set([...hw, ...(e.shiftKey && hw.length ? ['shift'] : []), ...activeMods()])];
+    keyPress([...all, key].join('+')); consumeMods();
   });
   function handle() {
     const v = ta.value;
@@ -175,6 +187,7 @@ function go(id, push = true) {
   current = id;
   view.className = ''; view.innerHTML = ''; view.scrollTop = 0;
   document.body.classList.remove('fullview');
+  if (kbDock) dockKb(false);
   $('#back').style.visibility = id === 'home' ? 'hidden' : 'visible';
   if (push) history.pushState({ id }, '', '#' + id);
   if (id === 'home') return renderHome();
@@ -432,11 +445,12 @@ function viewTrackpad() {
       tool('←', 'Voltar', () => history.back(), 'only-land'),
       lockBtn,
       tool('2×', 'Duplo clique', () => act('mouse:double')),
-      tool('⌨', 'Teclado', () => toggleKb()),
+      tool('⌨', 'Abrir o teclado do celular', () => { const ta = $('#globalKb'); document.activeElement === ta ? ta.blur() : ta.focus(); }),
       tool('⛶', 'Tela cheia', () => toggleFullscreen()),
       tool('⚙', 'Sensibilidade', () => go('settings'))),
     h('div', { class: 'mouse-cluster' }, mb('Esq.', 'left'), mb('Meio', 'middle'), mb('Dir.', 'right'))));
   document.body.classList.add('fullview');
+  dockKb(true);
 
   // acumula movimento e envia 1x por frame
   let ax = 0, ay = 0, sAcc = 0, raf = 0;
@@ -545,16 +559,33 @@ function setupKbBar() {
   row.append(...['ctrl', 'alt', 'shift', 'win'].map(modBtn), k('Esc', 'esc'), k('Tab', 'tab'), k('◀', 'left'), k('▲', 'up'), k('▼', 'down'), k('▶', 'right'),
     k('⌫', 'backspace'), k('Del', 'delete'), k('↵', 'enter'), k('Home', 'home'), k('End', 'end'),
     ...Array.from({ length: 12 }, (_, i) => k('F' + (i + 1), 'f' + (i + 1))),
-    h('button', { class: 'btn', onclick: () => toggleKb(false) }, '✕'));
+    h('button', { class: 'btn', title: 'Fechar teclado', onclick: () => toggleKb() }, '✕'));
   attachLive(ta);
   $('#kbBtn').onclick = () => toggleKb();
+  // teclas especiais (Ctrl, setas...) só aparecem enquanto o teclado do celular está aberto
+  ta.addEventListener('focus', () => { bar.classList.add('typing'); refreshMods(); });
+  ta.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== ta) bar.classList.remove('typing'); }, 120));
+  // tocar nas teclas da barra não tira o foco da caixa de texto (o teclado do celular continua aberto)
+  bar.addEventListener('mousedown', (e) => { if (e.target !== ta) e.preventDefault(); });
+  // tocar fora da barra (trackpad, botões do mouse...) fecha o teclado do celular
+  document.addEventListener('pointerdown', (e) => {
+    if (document.activeElement === ta && !bar.contains(e.target)) ta.blur();
+  }, true);
 }
-function toggleKb(show) {
+let kbDock = false;   // faixa de digitar fixa (trackpad)
+function toggleKb(show, focus = true) {
   const bar = $('#kbBar');
   const on = show ?? bar.classList.contains('hidden');
+  if (!on && kbDock && show === undefined) { $('#globalKb').blur(); return; }  // na faixa fixa, ⌨/✕ só fecham o teclado
   bar.classList.toggle('hidden', !on);
   fitKbBar();
-  if (on) { $('#globalKb').focus(); refreshMods(); }
+  if (on && focus) { $('#globalKb').focus(); refreshMods(); }
+  if (!on) $('#globalKb').blur();
+}
+function dockKb(on) {
+  kbDock = on;
+  $('#kbBar').classList.toggle('dock', on);
+  if (on) toggleKb(true, false); else toggleKb(false);
 }
 function fitKbBar() {
   const bar = $('#kbBar');
@@ -898,12 +929,15 @@ function renderSettings() {
     const s = h('input', { type: 'range', min, max, step, value: settings[key], class: 'slider', oninput: () => { settings[key] = +s.value; val.textContent = s.value; saveSettings(); } });
     return h('label', { class: 'field' }, h('span', {}, label, ': ', val), s);
   };
-  const check = (label, key) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings[key] || null, onchange: (e) => { settings[key] = e.target.checked; saveSettings(); } }), label);
+  const check = (label, key, after) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings[key] || null, onchange: (e) => { settings[key] = e.target.checked; saveSettings(); after && after(); } }), label);
   view.append(
     h('h2', {}, 'Mouse'), h('div', { class: 'stack' },
       slider('Sensibilidade', 'sens', 0.5, 4, 0.1), slider('Aceleração', 'accel', 0, 2, 0.1), slider('Velocidade da rolagem', 'scroll', 0.2, 3, 0.1),
       check('Rolagem natural (invertida)', 'natural'), check('Toque no trackpad = clique', 'tapClick'),
       check('Celular deitado: tela cheia automática (esconde a barra do navegador)', 'autoFull')),
+    h('h2', {}, 'Tela'), h('div', { class: 'stack' },
+      check('Preencher a área da câmera (sem bordas pretas com o celular deitado)', 'fillNotch', applyNotch),
+      h('p', { class: 'note', html: 'Funciona em tela cheia (toque no ⛶ ou na tela com o celular deitado). Se ainda ficar borda preta no Samsung: Configurações do Android → <b>Tela</b> → <b>Aplicativos em tela cheia</b> (ou <b>Recorte da câmera</b>) → <b>PC Remote</b> → <b>Tela cheia</b>.' })),
     h('h2', {}, 'Geral'), h('div', { class: 'stack' }, check('Vibrar ao tocar', 'vibrate')),
     h('h2', {}, 'Instalar / atalhos'),
     h('div', { class: 'stack' },
