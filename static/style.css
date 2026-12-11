@@ -301,3 +301,14 @@ label.check input { width: 22px; height: 22px; accent-color: var(--accent); }
   .pad-tools .tool.fs-tool { width: 54px; flex: 0 0 auto; min-height: 54px; }
   .pad-tools .tool.fs-tool.fs-on { min-height: 64px; }
 }
+
+/* volume e área de trabalho: grupinho no alto do trackpad */
+.pad-quick { position: absolute; display: flex; gap: 6px; z-index: 2; left: 8px; top: 68px; }
+.pad-quick .tool { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; font-size: 18px; }
+.pad-quick .q-desk { width: auto; padding: 0 10px; display: flex; align-items: center; gap: 6px; }
+.pad-quick .q-desk small { font-size: 11px; font-weight: 600; }
+@media (orientation: landscape) and (max-height: 560px) {
+  .pad-quick { left: 50%; transform: translateX(-50%); top: 8px; }
+  .pad-quick .tool { height: 40px; width: 46px; flex: none; min-height: 0; }
+  .pad-quick .q-desk { width: auto; }
+}

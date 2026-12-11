@@ -489,6 +489,19 @@ function viewTrackpad() {
     return el;
   };
   const dragLock = false;
+  // tecla que repete enquanto o dedo estiver em cima (volume)
+  const rep = (txt, title, k, repeat = true) => {
+    const el = h('button', { class: 'tool', title }, txt);
+    let t1 = null, t2 = null;
+    const stop = () => { clearTimeout(t1); clearInterval(t2); el.classList.remove('on'); };
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); stop(); buzz(); el.classList.add('on'); send({ t: 'key', k });
+      if (repeat) t1 = setTimeout(() => { t2 = setInterval(() => send({ t: 'key', k }), 90); }, 380);
+    });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => el.addEventListener(ev, stop));
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    return el;
+  };
   const tool = (txt, title, fn, cls = '') => h('button', { class: 'tool ' + cls, title, onclick: fn }, txt);
   // área de deslizar ocupa a tela toda; botões do mouse juntos no canto inferior direito
   view.append(h('div', { class: 'pad-wrap' }, pad, strip,
@@ -499,6 +512,12 @@ function viewTrackpad() {
       tool('⌨', 'Abrir o teclado do celular', () => { const ta = $('#globalKb'); document.activeElement === ta ? ta.blur() : ta.focus(); }),
       fsBtn,
       tool('⚙', 'Sensibilidade', () => go('settings'))),
+    h('div', { class: 'pad-quick' },
+      rep('🔉', 'Abaixar volume (segure para repetir)', 'voldown'),
+      rep('🔇', 'Mudo', 'mute', false),
+      rep('🔊', 'Aumentar volume (segure para repetir)', 'volup'),
+      h('button', { class: 'tool q-desk', title: 'Mostrar a área de trabalho (Win+D)', onclick: () => { buzz(); send({ t: 'key', k: 'win+d' }); } },
+        h('span', { html: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M3 4h18v12H3zM5 6v8h14V6zM8 18h8v2H8z"/></svg>' }), h('small', {}, 'Área de trab.'))),
     h('div', { class: 'mouse-cluster' }, mb('Esq.', 'left'), mb('Meio', 'middle'), mb('Dir.', 'right'))));
   document.body.classList.add('fullview');
   dockKb(true);
