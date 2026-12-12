@@ -54,7 +54,9 @@ function toast(msg, err = false) {
 async function api(path, opts = {}) {
   const o = { ...opts, headers: { 'X-Token': TOKEN, ...(opts.headers || {}) } };
   if (opts.json !== undefined) { o.body = JSON.stringify(opts.json); o.headers['Content-Type'] = 'application/json'; o.method = o.method || 'POST'; }
-  const r = await fetch(SERVER + path, o);
+  let to; // sem isto, com o PC desligado o pedido fica pendurado por minutos
+  if (o.timeout) { const c = new AbortController(); o.signal = c.signal; to = setTimeout(() => c.abort(), o.timeout); }
+  const r = await fetch(SERVER + path, o).finally(() => clearTimeout(to));
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
   return d;
@@ -63,27 +65,53 @@ async function api(path, opts = {}) {
 // ============================================================ conexão
 let ws, info = { monitors: [], http_port: 8000, https_port: 8443 };
 const queue = [];
-let everConnected = false, fails = 0;
+let fails = 0, retryT = null;
+let everConnected = store.get('linked', '') === SERVER;   // este celular já conectou neste PC alguma vez
 function connect() {
   if (!SERVER) return;
-  ws = new WebSocket(SERVER.replace(/^http/, 'ws') + `/ws?t=${encodeURIComponent(TOKEN)}`);
-  ws.onopen = () => {
+  clearTimeout(retryT);
+  const w = ws = new WebSocket(SERVER.replace(/^http/, 'ws') + `/ws?t=${encodeURIComponent(TOKEN)}`);
+  const lost = () => {
+    clearTimeout(limit);
+    if (ws !== w || w.lost) return; w.lost = true;
+    $('#status').classList.remove('on'); fails++;
+    if (fails >= 2 || everConnected) { health.pc = false; updBadge(); if (HOSTED) connBanner(true); }
+    retryT = setTimeout(connect, Math.min(1200 * fails, 4000));
+  };
+  // PC desligado não responde nada: desiste em 5 s e tenta de novo, em vez de esperar minutos
+  const limit = setTimeout(() => { if (w.readyState === 0) { lost(); w.close(); } }, 5000);
+  w.onopen = () => {
+    clearTimeout(limit);
+    if (ws !== w || w.lost) return w.close();
     $('#status').classList.add('on'); fails = 0; health.pc = true; setTimeout(() => checkHealth(true), 800);
-    if (!dataLoaded) loadData().then(() => go(current, false)); // conexão liberou agora
-    everConnected = true; connBanner(false);
-    while (queue.length) ws.send(queue.shift());
+    if (!dataLoaded) refreshData(); // conexão liberou agora
+    everConnected = true; store.set('linked', SERVER); connBanner(false);
+    while (queue.length) { const q = queue.shift(); if (Date.now() - q.at < 10000) w.send(q.s); } // toque antigo não dispara depois
   };
-  ws.onclose = () => {
-    $('#status').classList.remove('on'); fails++; if (fails >= 2) { health.pc = false; updBadge(); }
-    if (HOSTED && fails >= 2) connBanner(true);
-    setTimeout(connect, Math.min(1200 * fails, 6000));
-  };
-  ws.onmessage = (e) => onMsg(JSON.parse(e.data));
+  w.onclose = lost;
+  w.onmessage = (e) => { if (ws === w) onMsg(JSON.parse(e.data)); };
 }
+function reconnectNow() {
+  const old = ws; ws = null; $('#status').classList.remove('on');
+  if (old) { try { old.close(); } catch { } }
+  connect();
+}
+// voltou para o app ou para o Wi-Fi: confere se a conexão ainda está viva e reconecta na hora
+let waking = false;
+async function wakeCheck() {
+  if (!SERVER || !ws || waking || document.hidden) return;
+  if (ws.readyState === 0) return;
+  if (ws.readyState !== 1) return reconnectNow();
+  waking = true; const w = ws;
+  try { await api('/api/info', { timeout: 4000 }); } catch { if (ws === w) reconnectNow(); }
+  waking = false;
+}
+document.addEventListener('visibilitychange', wakeCheck);
+window.addEventListener('online', wakeCheck);
 function send(o) {
   const s = JSON.stringify(o);
   if (ws && ws.readyState === 1) ws.send(s);
-  else if (o.t === 'action' || o.t === 'voice' || o.t === 'text') queue.push(s);
+  else if (o.t === 'action' || o.t === 'voice' || o.t === 'text') queue.push({ s, at: Date.now() });
 }
 const voiceListeners = new Set();
 function onMsg(d) {
@@ -850,7 +878,7 @@ async function checkHealth(force = false) {
   health.at = Date.now();
   health.pc = !!(ws && ws.readyState === 1);
   health.pcUpd = null;
-  if (health.pc) { try { const r = await api('/api/update'); health.pcUpd = r.available ? r.latest : false; } catch { health.pcUpd = 'old'; } }
+  if (health.pc) { try { const r = await api('/api/update', { timeout: 20000 }); health.pcUpd = r.available ? r.latest : false; } catch (e) { health.pcUpd = e.message === 'HTTP 404' ? 'old' : null; } }
   const lat = await appLatest();
   health.appUpd = lat && lat !== window.PCR_VERSION ? lat : false;
   updBadge();
@@ -868,7 +896,7 @@ function pcStatusBox() {
     h('span', {}, ok === true ? '✓' : ok === false ? '✕' : '!'), h('span', {}, txt));
   (async () => {
     let info = null;
-    try { info = await api('/api/info'); } catch { }
+    try { info = await api('/api/info', { timeout: 5000 }); } catch { }
     const lines = [];
     if (!info) {
       lines.push(line(false, 'Sem conexão com o PC. Confira se o PC Remote está aberto no computador e se os dois estão no mesmo Wi-Fi; se mudou de PC, escaneie o QR code dele.'));
@@ -909,8 +937,12 @@ function pcUpdateBox() {
   const check = async () => {
     btn.disabled = true; msg.textContent = 'Buscando atualização...';
     let r;
-    try { r = await api('/api/update'); health.pcUpd = r.available ? r.latest : false; updBadge(); }
-    catch { health.pcUpd = 'old'; updBadge();
+    try { await api('/api/info', { timeout: 5000 }); }
+    catch { msg.textContent = 'Sem conexão com o PC: ligue o PC e abra o PC Remote nele para buscar atualização.'; btn.disabled = false; btn.onclick = check; return; }
+    try { r = await api('/api/update', { timeout: 20000 }); health.pcUpd = r.available ? r.latest : false; updBadge(); }
+    catch (e) {
+      if (e.message !== 'HTTP 404') { msg.textContent = 'Não deu para buscar agora. Tente de novo.'; btn.disabled = false; btn.onclick = check; return; }
+      health.pcUpd = 'old'; updBadge();
       msg.innerHTML = 'O programa do PC é de uma versão antiga, sem atualização automática. Só desta vez: no PC, clique no ícone do PC Remote perto do relógio → <b>Sair</b>, baixe o <b>PCRemote.exe</b> novo e abra. Depois disso as atualizações são por aqui.';
       btn.textContent = '🖥 Abrir a página de download no PC'; btn.disabled = false;
       btn.onclick = () => act('url:' + (window.PCR_PAGES_URL || 'https://heitorcab21.github.io/pc-remote/'));
@@ -1609,12 +1641,31 @@ const SPECIAL_VIEWS = { trackpad: viewTrackpad, keyboard: viewKeyboard, mirror: 
 
 // ============================================================ início
 let dataLoaded = false;
-async function loadData() {
-  try { info = { ...info, ...(await api('/api/info')) }; dataLoaded = true; } catch { }
-  try { custom = await api('/api/custom'); } catch { custom = custom || []; }
-  try { const q = await api('/api/quick'); if (Array.isArray(q)) quick = q; } catch { }
+let loading = null;
+function loadData() {
+  return loading = loading || (async () => {
+    try {
+      info = { ...info, ...(await api('/api/info', { timeout: 6000 })) };
+      try { const c = await api('/api/custom', { timeout: 6000 }); if (Array.isArray(c)) custom = c; } catch { }
+      try { const q = await api('/api/quick', { timeout: 6000 }); if (Array.isArray(q)) quick = q; } catch { }
+      dataLoaded = true;
+      store.set('cache', { server: SERVER, info, custom, quick });
+    } catch { }
+    if (!Array.isArray(quick)) quick = DEFAULT_QUICK.slice();
+    rebuildRemotes();
+  })().finally(() => { loading = null; });
+}
+// o que o PC mandou da última vez: o app abre na hora, mesmo com o PC desligado
+function loadCache() {
+  const c = store.get('cache', null);
+  if (c && c.server === SERVER) { info = { ...info, ...c.info }; if (Array.isArray(c.custom)) custom = c.custom; if (Array.isArray(c.quick)) quick = c.quick; }
   if (!Array.isArray(quick)) quick = DEFAULT_QUICK.slice();
   rebuildRemotes();
+}
+async function refreshData() {
+  const snap = () => JSON.stringify([info.monitors, custom, quick]), before = snap();
+  await loadData();
+  if (dataLoaded && snap() !== before && !['trackpad', 'keyboard', 'setup', 'editor'].includes(current)) go(current, false);
 }
 
 // ---------- app hospedado: aviso quando não consegue falar com o PC
@@ -1624,12 +1675,13 @@ function connBanner(show) {
   if (bannerEl || current === 'setup') return;
   const port = info.http_port || 8000;
   bannerEl = h('div', { class: 'banner' },
-    h('b', {}, everConnected ? '⚠️ Conexão com o PC perdida' : '🔐 Falta autorizar este PC'),
+    h('b', {}, everConnected ? '⚠️ Sem conexão com o PC' : '🔐 Falta autorizar este PC'),
     h('p', {}, everConnected
-      ? 'Verifique se o PC Remote está aberto no PC e se está no mesmo Wi-Fi. Se continuar, autorize o PC de novo.'
-      : 'Toque em "Autorizar este PC". No aviso do navegador, escolha Avançado → Continuar (o certificado é do seu PC). Se pedir acesso à rede local, toque em Permitir.'),
+      ? 'Ligue o PC e abra o PC Remote nele, no mesmo Wi-Fi. O celular conecta sozinho assim que ele aparecer.'
+      : 'Confira se o PC Remote está aberto no PC. Depois toque em "Autorizar este PC". No aviso do navegador, escolha Avançado → Continuar (o certificado é do seu PC). Se pedir acesso à rede local, toque em Permitir.'),
+    everConnected ? h('button', { class: 'primary', style: 'width:100%;margin-bottom:6px', onclick: () => { toast('Tentando conectar...'); reconnectNow(); } }, '🔄 Tentar agora') : null,
     h('div', { class: 'row' },
-      h('button', { class: 'primary', onclick: () => { location.href = SERVER + '/trust?back=' + encodeURIComponent(appBase()); } }, '🔐 Autorizar este PC'),
+      h('button', { class: everConnected ? 'secondary' : 'primary', onclick: () => { location.href = SERVER + '/trust?back=' + encodeURIComponent(appBase()); } }, '🔐 Autorizar este PC'),
       h('button', { class: 'secondary', onclick: () => { location.href = `http://${serverHost()}:${port}/?t=${encodeURIComponent(TOKEN)}`; } }, '🌐 Abrir direto')),
     h('button', { class: 'secondary', style: 'width:100%;margin-top:6px', onclick: () => go('setup') }, 'Trocar de PC / downloads'));
   document.body.insertBefore(bannerEl, view);
@@ -1862,16 +1914,15 @@ async function init() {
     ['#status', '#kbBtn', '#settingsBtn'].forEach((s) => $(s).style.visibility = 'hidden');
     current = 'setup'; renderSetup(); registerSW(); return;
   }
-  connect();
-  await loadData();
-  if (qs.get('t')) history.replaceState(null, '', location.pathname + location.hash);
-  // atalhos do ícone (manifest shortcuts) e links: ?action=...  ?remote=...
-  const a = qs.get('action');
-  if (a) { const doIt = () => { send({ t: 'action', a }); toast('Executado: ' + a); }; doIt(); }
-  const start = qs.get('remote') || location.hash.slice(1) || 'home';
+  loadCache();
+  const start = qs.get('remote') || location.hash.slice(1) || 'home', a = qs.get('action');
   history.replaceState({ id: 'home' }, '', location.pathname);
-  if (start !== 'home' && findRemote(start)) { go(start); } else go('home', false);
   registerSW();
+  if (start !== 'home' && findRemote(start)) go(start); else go('home', false);   // desenha antes de falar com o PC
+  connect();
+  if (a) { send({ t: 'action', a }); toast('Executado: ' + a); }   // atalhos do ícone (manifest shortcuts) e links
+  await refreshData();
+  if (start !== 'home' && current === 'home' && findRemote(start)) go(start);      // controle criado em outro aparelho
 }
 async function updateApp() {
   toast('Buscando versão nova...');

@@ -320,6 +320,13 @@ Preencha o IP e o código¦Fill in the IP and the code¦Completa la IP y el cód
 🔐 Falta autorizar este PC¦🔐 This PC still needs authorizing¦🔐 Falta autorizar este PC
 Toque em "Autorizar este PC" e aceite o aviso do navegador.¦Tap "Authorize this PC" and accept the browser warning.¦Toca "Autorizar este PC" y acepta el aviso del navegador.
 Toque em "Autorizar este PC". No aviso do navegador, escolha Avançado → Continuar (o certificado é do seu PC). Se pedir acesso à rede local, toque em Permitir.¦Tap "Authorize this PC". In the browser warning, choose Advanced → Proceed (the certificate is your PC's). If it asks for local network access, tap Allow.¦Toca "Autorizar este PC". En el aviso del navegador, elige Avanzado → Continuar (el certificado es de tu PC). Si pide acceso a la red local, toca Permitir.
+⚠️ Sem conexão com o PC¦⚠️ No connection to the PC¦⚠️ Sin conexión con el PC
+Ligue o PC e abra o PC Remote nele, no mesmo Wi-Fi. O celular conecta sozinho assim que ele aparecer.¦Turn on the PC and open PC Remote on it, on the same Wi-Fi. The phone connects by itself as soon as it shows up.¦Enciende el PC y abre PC Remote en él, en la misma Wi-Fi. El teléfono se conecta solo en cuanto aparezca.
+Confira se o PC Remote está aberto no PC. Depois toque em "Autorizar este PC". No aviso do navegador, escolha Avançado → Continuar (o certificado é do seu PC). Se pedir acesso à rede local, toque em Permitir.¦Check that PC Remote is open on the PC. Then tap "Authorize this PC". In the browser warning, choose Advanced → Proceed (the certificate is from your PC). If asked for local network access, tap Allow.¦Comprueba que PC Remote esté abierto en el PC. Luego toca "Autorizar este PC". En el aviso del navegador, elige Avanzado → Continuar (el certificado es de tu PC). Si pide acceso a la red local, toca Permitir.
+Não deu para buscar agora. Tente de novo.¦Couldn't check right now. Try again.¦No se pudo buscar ahora. Inténtalo de nuevo.
+🔄 Tentar agora¦🔄 Try now¦🔄 Intentar ahora
+Tentando conectar...¦Trying to connect...¦Intentando conectar...
+Sem conexão com o PC: ligue o PC e abra o PC Remote nele para buscar atualização.¦No connection to the PC: turn it on and open PC Remote on it to check for updates.¦Sin conexión con el PC: enciéndelo y abre PC Remote en él para buscar actualizaciones.
 ⚠️ Conexão com o PC perdida¦⚠️ Connection to the PC lost¦⚠️ Se perdió la conexión con el PC
 Verifique se o PC Remote está aberto no PC e se está no mesmo Wi-Fi. Se continuar, autorize o PC de novo.¦Check that PC Remote is open on the PC and on the same Wi-Fi. If it continues, authorize the PC again.¦Comprueba que PC Remote esté abierto en el PC y en la misma Wi-Fi. Si sigue, autoriza el PC de nuevo.
 Abrindo no PC¦Opening on the PC¦Abriendo en el PC
