@@ -564,8 +564,10 @@ function viewTrackpad(r, opts = {}) {
     return el;
   };
   const tool = (txt, title, fn, cls = '') => h('button', { class: 'tool ' + cls, title, onclick: fn }, txt);
-  const scrBtn = h('button', { class: 'tool scr-tool', onclick: () => { buzz(); setMirror(!mp); } },
-    h('span', { class: 'ic', html: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M3 4.5h18v11.5H3z"/><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M8 20h8M12 16v4"/></svg>' }), h('small', {}, 'Tela PC'));
+  // no Mouse e teclado abre o espelho; dentro do espelho abre as opções da tela
+  const scrBtn = h('button', { class: 'tool scr-tool' + (opts.mirror ? ' on' : ''), title: opts.mirror ? 'Opções da tela do PC' : 'Ver a tela do PC (espelhar)',
+    onclick: () => { buzz(); if (mp) mp.options(); else go('mirror'); } },
+    h('span', { class: 'ic', html: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M3 4.5h18v11.5H3z"/><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M8 20h8M12 16v4"/></svg>' }), h('small', {}, opts.mirror ? 'Opções' : 'Espelhar'));
   // área de deslizar ocupa a tela toda; botões do mouse juntos no canto inferior direito
   const padWrap = h('div', { class: 'pad-wrap' }, pad, strip,
     h('div', { class: 'pad-tools' },
@@ -583,17 +585,8 @@ function viewTrackpad(r, opts = {}) {
       h('button', { class: 'tool q-desk', title: 'Mostrar a área de trabalho (Win+D)', onclick: () => { buzz(); send({ t: 'key', k: 'win+d' }); } },
         h('span', { html: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M3 4h18v12H3zM5 6v8h14V6zM8 18h8v2H8z"/></svg>' }), h('small', {}, 'Área de trab.'))),
     h('div', { class: 'mouse-cluster' }, mb('Esq.', 'left'), mb('Meio', 'middle'), mb('Dir.', 'right')));
-  const split = h('div', { class: 'mirror-split' }, padWrap);
-  view.append(split);
-  function setMirror(on) {
-    if (on && !mp) { mp = mirrorPanel(); split.prepend(mp.el); }
-    if (!on && mp) { mp.stop(); mp.el.remove(); mp = null; }
-    document.body.classList.toggle('mirror-mode', !!mp);
-    scrBtn.classList.toggle('on', !!mp);
-    scrBtn.title = mp ? 'Esconder a tela do PC' : 'Mostrar a tela do PC aqui';
-    setTitle(mp ? 'Espelhar tela + mouse e teclado' : 'Mouse e teclado');
-  }
-  setMirror(!!opts.mirror);
+  view.append(padWrap);
+  if (opts.mirror) { mp = mirrorPanel(); padWrap.prepend(mp.el); document.body.classList.add('mirror-mode'); setTitle('Espelhar tela'); }
   document.body.classList.add('fullview');
   dockKb(true);
 
@@ -699,7 +692,7 @@ function viewTrackpad(r, opts = {}) {
   }, { passive: false });
   const stripEnd = () => setEdge(0);
   strip.addEventListener('touchend', stripEnd); strip.addEventListener('touchcancel', stripEnd);
-  cleanup = () => { setMirror(false); setEdge(0); endPinch(); msgEvents.forEach((ev) => (ev === 'fullscreenchange' ? document : window).removeEventListener(ev, updMsg)); window.removeEventListener('mousemove', mm); if (dragLock) send({ t: 'up', b: 'left' }); if (dragging) send({ t: 'up', b: 'left' }); };
+  cleanup = () => { if (mp) { mp.stop(); mp = null; document.body.classList.remove('mirror-mode'); } setEdge(0); endPinch(); msgEvents.forEach((ev) => (ev === 'fullscreenchange' ? document : window).removeEventListener(ev, updMsg)); window.removeEventListener('mousemove', mm); if (dragLock) send({ t: 'up', b: 'left' }); if (dragging) send({ t: 'up', b: 'left' }); };
 }
 
 // ============================================================ TECLADO ESTENDIDO
@@ -1130,25 +1123,42 @@ function mirrorPanel() {
   const monSel = h('select', { title: 'Qual tela do PC' }, mons.map((m, i) => h('option', { value: i + 1 }, `Tela ${i + 1}${m.width ? ` (${m.width}×${m.height})` : ''}`)));
   const qSel = h('select', { title: 'Qualidade da imagem' }, [['low', 'Qualidade baixa'], ['med', 'Qualidade média'], ['high', 'Qualidade alta'], ['max', 'Qualidade máxima']].map(([v, l]) => h('option', { value: v }, l)));
   qSel.value = settings.mirrorQ;
-  const modeSel = h('select', { title: 'O que o toque na imagem faz' }, h('option', { value: 'click' }, 'Toque = clique'), h('option', { value: 'move' }, 'Toque = só mover'), h('option', { value: 'view' }, 'Só assistir'));
-  modeSel.value = settings.mirrorMode || 'click';
-  modeSel.onchange = () => { settings.mirrorMode = modeSel.value; saveSettings(); };
+  const modeSel = h('select', { title: 'Como o toque funciona em cima da tela' },
+    h('option', { value: 'pad' }, 'Deslizar = mover o mouse (trackpad)'), h('option', { value: 'click' }, 'Tocar na tela = clicar ali'),
+    h('option', { value: 'move' }, 'Tocar na tela = só levar o mouse'), h('option', { value: 'view' }, 'Só assistir'));
+  modeSel.value = ['pad', 'click', 'move', 'view'].includes(settings.mirrorMode2) ? settings.mirrorMode2 : 'pad';
+  const applyMode = () => { document.body.classList.toggle('mirror-direct', modeSel.value !== 'pad'); if (modeSel.value === 'pad' && zoom > 1.01) setZoom(1); };
+  modeSel.onchange = () => { settings.mirrorMode2 = modeSel.value; saveSettings(); applyMode(); };
   // zoom: pinça com dois dedos na imagem (ou o botão, que volta para 1x); com zoom, um dedo arrasta a imagem
-  let zoom = 1;
+  let zoom = 1, baseW = 0;
   const setZoom = (z, cx, cy) => {
-    const old = zoom; zoom = Math.max(1, Math.min(5, z));
-    const br = box.getBoundingClientRect();
-    const fx = cx == null ? br.width / 2 : cx - br.left, fy = cy == null ? br.height / 2 : cy - br.top;
-    const ix = box.scrollLeft + fx, iy = box.scrollTop + fy;   // ponto da imagem debaixo dos dedos fica no lugar
-    box.classList.toggle('zoomed', zoom > 1.01);
-    img.style.width = zoom * 100 + '%';
-    box.scrollLeft = ix * zoom / old - fx; box.scrollTop = iy * zoom / old - fy;
-    zoomBtn.textContent = zoom > 1.01 ? `🔍 ${zoom.toFixed(1).replace('.0', '')}x ✕` : '🔍 1x';
+    z = Math.max(1, Math.min(5, z));
+    const b = box.getBoundingClientRect(), r = img.getBoundingClientRect();
+    if (zoom <= 1.01) baseW = r.width;                       // tamanho "cabe na tela"
+    cx = cx ?? b.left + b.width / 2; cy = cy ?? b.top + b.height / 2;
+    const fx = (cx - r.left) / r.width, fy = (cy - r.top) / r.height;   // ponto da imagem debaixo dos dedos fica no lugar
+    zoom = z;
+    const on = zoom > 1.01;
+    box.classList.toggle('zoomed', on);
+    img.style.width = on ? baseW * zoom + 'px' : '';
+    if (on) {
+      const r2 = img.getBoundingClientRect(), b2 = box.getBoundingClientRect();
+      const ox = r2.left - b2.left + box.scrollLeft, oy = r2.top - b2.top + box.scrollTop;
+      box.scrollLeft = ox + fx * r2.width - (cx - b2.left); box.scrollTop = oy + fy * r2.height - (cy - b2.top);
+    }
+    zoomBtn.classList.toggle('hidden', !on);
+    zoomBtn.textContent = `🔍 ${zoom.toFixed(1).replace('.0', '')}x  ✕`;
   };
-  const zoomBtn = h('button', { class: 'secondary', title: 'Zoom: faça pinça na imagem. Toque aqui para voltar ao normal', onclick: () => { if (zoom > 1.01) setZoom(1); else { setZoom(2); toast('Dica: faça pinça na imagem para dar zoom'); } } }, '🔍 1x');
+  const zoomBtn = h('button', { class: 'mirror-zoom hidden', title: 'Voltar ao tamanho normal', onclick: () => setZoom(1) }, '');
   const img = h('img', { id: 'mirrorImg', alt: 'Tela do PC', draggable: 'false' });
   const box = h('div', { id: 'mirrorBox' }, img);
-  const el = h('div', { class: 'mirror-pane' }, h('div', { class: 'mirror-tools' }, monSel, qSel, modeSel, zoomBtn), box);
+  const el = h('div', { class: 'mirror-pane' }, box, zoomBtn);
+  // opções da tela (qual monitor, qualidade, como o toque funciona)
+  const lbl = (t, c) => h('label', { class: 'mirror-opt' }, h('span', {}, t), c);
+  const options = () => openSheet('🖥 Tela do PC', [['🖱 Fechar a tela do PC (só Mouse e teclado)', () => go('trackpad')]], (body) => {
+    body.querySelector('h3').after(lbl('Toque em cima da tela', modeSel), lbl('Qual tela', monSel), lbl('Qualidade', qSel),
+      h('p', { class: 'note' }, 'No modo "Tocar na tela", faça pinça com dois dedos para dar zoom na imagem.'));
+  });
 
   const Q = { low: [640, 40, 8], med: [1000, 55, 12], high: [1400, 70, 15], max: [1920, 82, 20] };
   let alive = true;
@@ -1199,8 +1209,9 @@ function mirrorPanel() {
   img.onerror = () => { setTimeout(() => { if (alive) start(); }, 1500); };
   const vis = () => { if (document.hidden) img.src = ''; else start(); };
   document.addEventListener('visibilitychange', vis);
-  const stop = () => { alive = false; img.src = ''; document.removeEventListener('visibilitychange', vis); };
-  return { el, stop };
+  const stop = () => { alive = false; img.src = ''; document.removeEventListener('visibilitychange', vis); document.body.classList.remove('mirror-direct'); };
+  applyMode();
+  return { el, stop, options };
 }
 
 // ============================================================ VOZ

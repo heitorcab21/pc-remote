@@ -445,23 +445,23 @@ body.at-home #kbBtn { display: none; }
 .pc-st.bad > span:first-child { color: var(--red); }
 .pc-status .note { margin: 2px 0 0; }
 
-/* Espelhar tela + mouse e teclado: a tela do PC em cima (em pé) ou à esquerda (deitado), o controle no resto */
-.mirror-split { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.mirror-pane { display: flex; flex-direction: column; flex: 0 0 auto; max-height: 46%; min-height: 0; background: #000; border-bottom: 1px solid var(--line); }
-.mirror-pane #mirrorBox { flex: 1 1 auto; min-height: 0; }
-.mirror-pane .mirror-tools { flex-wrap: nowrap; overflow-x: auto; padding: 4px 6px; gap: 4px; scrollbar-width: none; }
-.mirror-pane .mirror-tools select, .mirror-pane .mirror-tools button { flex: 0 0 auto; min-width: 0; padding: 5px 8px; font-size: 12.5px; }
-.mirror-split .pad-wrap { margin-top: 6px; }
-@media (orientation: landscape) and (max-height: 560px) {
-  .mirror-split { flex-direction: row; }
-  .mirror-pane { max-height: none; flex: 0 0 56%; border-bottom: 0; border-right: 1px solid var(--line); justify-content: center; }
-  .mirror-pane #mirrorBox { flex: 0 1 auto; display: flex; align-items: center; }
-  .mirror-split .pad-wrap { margin-top: 0; }
-  body.mirror-mode .mouse-cluster { width: min(20vw, 150px); }
-  body.mirror-mode #scrollStrip { width: 46px; }
-  body.mirror-mode #pad .hint, body.mirror-mode .pad-msg { display: none; }
-}
-body.mirror-mode #pad .hint { display: none; }
+/* Espelhar: a tela do PC ocupa toda a área do mouse; os controles ficam por cima, meio transparentes */
+body.mirror-mode .mirror-pane { position: absolute; inset: 0; z-index: 0; background: #000; border-radius: inherit; overflow: hidden; }
+body.mirror-mode #mirrorBox { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; overflow: auto; background: #000; }
+body.mirror-mode #mirrorBox.zoomed { display: block; }
+body.mirror-mode #mirrorImg { width: auto; height: auto; max-width: 100%; max-height: 100%; }
+body.mirror-mode #mirrorBox.zoomed #mirrorImg { max-width: none; max-height: none; }
+body.mirror-mode #pad { background: transparent; border-color: transparent; z-index: 1; }
+body.mirror-mode #pad .hint, body.mirror-mode .pad-msg { display: none; }
+body.mirror-mode.mirror-direct #pad { pointer-events: none; }      /* toque vai direto para a imagem */
+body.mirror-mode .pad-tools, body.mirror-mode .pad-quick, body.mirror-mode .mouse-cluster, body.mirror-mode #scrollStrip { z-index: 2; }
+body.mirror-mode .tool:not(.on):not(.fs-tool), body.mirror-mode .mouse-cluster .btn:not(.on) { background: rgba(18,22,27,.5); border-color: rgba(255,255,255,.14); }
+body.mirror-mode #scrollStrip { background: rgba(18,22,27,.28); border-color: rgba(255,255,255,.14); }
+.mirror-zoom { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 3; background: rgba(0,0,0,.65); color: #fff;
+  border: 1px solid rgba(255,255,255,.25); border-radius: 999px; padding: 5px 12px; font-size: 13px; width: auto; }
+.mirror-zoom.hidden { display: none; }
+.mirror-opt { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; font-size: 13px; color: var(--muted, #9aa4ae); }
+.mirror-opt select { width: 100%; }
 /* cartão de destaque na tela inicial */
 .mirror-card { width: 100%; display: flex; align-items: center; gap: 14px; text-align: left; cursor: pointer; margin: 0 0 6px;
   padding: 14px 18px; border-radius: 18px; border: 1px solid #2f6fb3; background: linear-gradient(135deg, #17314f, #1b2a33); color: var(--text); }
@@ -485,3 +485,10 @@ body.fullview #bar #settingsBtn { display: none; }
 #mirrorBox.zoomed { display: block !important; }
 #mirrorImg { max-width: none; }
 .mirror-pane .mirror-tools { flex-shrink: 0; }
+/* botão Espelhar/Opções: ícone e texto cabem dentro do quadradinho */
+.tool.scr-tool { padding: 2px; overflow: hidden; justify-content: center; }
+.tool.scr-tool svg { width: 18px; height: 18px; }
+.tool.scr-tool small { font-size: 8.5px; line-height: 1; white-space: nowrap; }
+.tool.scr-tool > .ic { display: block; height: 18px !important; min-height: 0 !important; line-height: 0; flex: 0 0 auto; }
+.tool.scr-tool > small { display: block; margin-top: 2px; }
+.tool.scr-tool > .ic, .tool.scr-tool > small { text-align: center; width: 100%; }
