@@ -471,3 +471,5 @@ body.mirror-mode #pad .hint { display: none; }
 
 /* engrenagem do topo igual à do Mouse e teclado, um pouco mais afastada da bolinha */
 #bar #settingsBtn { color: #c2c9d1; margin-right: 10px; display: inline-flex; align-items: center; justify-content: center; }
+
+#bar #fsExitBtn { order: 18; margin-right: 2px; }

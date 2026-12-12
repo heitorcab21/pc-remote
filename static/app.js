@@ -215,11 +215,16 @@ const favs = new Set(store.get('favs', ['trackpad', 'keyboard', 'media', 'mirror
 // fora da tela Mouse e teclado, em tela cheia: botão azul no alto para sair dela
 function updFsExit() {
   const b = $('#fsExitBtn'); if (!b) return;
-  b.classList.toggle('hidden', !document.fullscreenElement || document.body.classList.contains('fullview'));
+  // ao lado da engrenagem: "Tela cheia" ou "Sair" (nas telas de mouse a tela cheia fica no botão da lateral)
+  const full = !!document.fullscreenElement;
+  b.classList.toggle('hidden', document.body.classList.contains('fullview') || !document.documentElement.requestFullscreen);
+  b.classList.toggle('fs-is-on', full);
+  b.innerHTML = full ? '⛶ <span class="fs-long">Sair da tela cheia</span><span class="fs-short">Sair</span>' : '⛶ <span>Tela cheia</span>';
+  b.title = b.ariaLabel = full ? 'Sair da tela cheia' : 'Tela cheia';
 }
 document.addEventListener('fullscreenchange', updFsExit);
 
-$('#fsExitBtn').onclick = () => { buzz(); document.exitFullscreen?.().catch(() => { }); };
+$('#fsExitBtn').onclick = () => { buzz(); toggleFullscreen(); };
 function go(id, push = true) {
   if (cleanup) { try { cleanup(); } catch { } cleanup = null; }
   current = id;
