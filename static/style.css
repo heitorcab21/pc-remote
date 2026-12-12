@@ -506,3 +506,8 @@ body.mirror-mode #scrollStrip { background: rgba(18,22,27,.28); border-color: rg
   .pad-tools .fs-tool { order: 6; }
   .pad-tools .scr-tool { order: 7; }
 }
+
+/* "!" na caixa Conectar PC quando algo precisa de atenção */
+.conn-card .conn-badge { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%;
+  background: #f2c94c; color: #1a1400; font-weight: 900; font-size: 16px; line-height: 1; box-shadow: 0 0 0 3px rgba(242,201,76,.25); }
+.conn-card .conn-badge.hidden { display: none; }

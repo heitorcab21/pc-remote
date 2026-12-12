@@ -68,13 +68,13 @@ function connect() {
   if (!SERVER) return;
   ws = new WebSocket(SERVER.replace(/^http/, 'ws') + `/ws?t=${encodeURIComponent(TOKEN)}`);
   ws.onopen = () => {
-    $('#status').classList.add('on'); fails = 0;
+    $('#status').classList.add('on'); fails = 0; health.pc = true; setTimeout(() => checkHealth(true), 800);
     if (!dataLoaded) loadData().then(() => go(current, false)); // conexão liberou agora
     everConnected = true; connBanner(false);
     while (queue.length) ws.send(queue.shift());
   };
   ws.onclose = () => {
-    $('#status').classList.remove('on'); fails++;
+    $('#status').classList.remove('on'); fails++; if (fails >= 2) { health.pc = false; updBadge(); }
     if (HOSTED && fails >= 2) connBanner(true);
     setTimeout(connect, Math.min(1200 * fails, 6000));
   };
@@ -274,7 +274,10 @@ function renderHome() {
   // caixa "Conectar PC" logo acima do Mouse e teclado
   const conn = h('button', { class: 'conn-card', onclick: () => pcSheet() },
     h('span', { class: 'conn-ic', html: '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M3 3h8v8H3zm2 2v4h4V5zm8-2h8v8h-8zm2 2v4h4V5zM3 13h8v8H3zm2 2v4h4v-4zm8-2h2v2h-2zm2 2h2v2h-2zm-2 2h2v2h-2zm4 0h2v2h-2zm2-4h2v2h-2zm0 4h2v4h-4v-2h2zm-4 2h2v2h-2z"/></svg>' }),
-    h('span', { class: 'conn-txt' }, 'Conectar PC'), h('span', { class: 'conn-go' }, '›'));
+    h('span', { class: 'conn-txt' }, 'Conectar PC'),
+    h('span', { class: 'conn-badge' + (healthProblem() ? '' : ' hidden'), title: 'Algo precisa de atenção: toque para ver' }, '!'),
+    h('span', { class: 'conn-go' }, '›'));
+  setTimeout(() => checkHealth(), 1500);
   const mirrorCard = h('button', { class: 'mirror-card', onclick: () => go('mirror') },
     h('div', { class: 'mirror-card-ic' }, '🖥️'),
     h('div', { class: 'main-txt' }, h('b', {}, 'Espelhar tela + mouse e teclado'),
@@ -826,6 +829,29 @@ new ResizeObserver(fitKbBar).observe($('#kbBar'));
 
 // ============================================================ ATUALIZAR O PROGRAMA DO PC
 // painel do "Conectar PC": abrir o programa no computador, atualizar e escanear outro PC
+// ---- "!" na caixa Conectar PC: sem conexão, programa do PC desatualizado ou app do celular com versão nova
+const health = { pc: null, pcUpd: null, appUpd: null, at: 0 };
+async function appLatest() {      // versão publicada do app (só no app instalado pelo GitHub)
+  if (!HOSTED || !window.PCR_VERSION || window.PCR_VERSION === 'local') return null;
+  try {
+    const t = await (await fetch(appBase() + 'static/config.js?x=' + Date.now(), { cache: 'no-store' })).text();
+    const m = t.match(/PCR_VERSION = '([^']+)'/); return m ? m[1] : null;
+  } catch { return null; }
+}
+async function checkHealth(force = false) {
+  if (!force && Date.now() - health.at < 60000) return health;
+  health.at = Date.now();
+  health.pc = !!(ws && ws.readyState === 1);
+  health.pcUpd = null;
+  if (health.pc) { try { const r = await api('/api/update'); health.pcUpd = r.available ? r.latest : false; } catch { health.pcUpd = 'old'; } }
+  const lat = await appLatest();
+  health.appUpd = lat && lat !== window.PCR_VERSION ? lat : false;
+  updBadge();
+  return health;
+}
+function healthProblem() { return health.pc === false || !!health.pcUpd || !!health.appUpd; }
+function updBadge() { const b = $('.conn-badge'); if (b) b.classList.toggle('hidden', !healthProblem()); }
+
 // situação atual do vínculo, para a pessoa saber se precisa reconectar
 function pcStatusBox() {
   const box = h('div', { class: 'pc-status' }, h('p', { class: 'note' }, 'Verificando a conexão...'));
@@ -844,9 +870,14 @@ function pcStatusBox() {
       lines.push(cable === true ? line(true, 'Microfone do celular pronto neste PC')
         : cable === null ? line(null, 'Microfone: atualize o programa do PC')
         : line(null, 'Microfone ainda não configurado neste PC (toque em 🎤 para configurar)'));
+      await checkHealth(true);
+      if (health.pcUpd) lines.push(line(null, health.pcUpd === 'old' ? 'Programa do PC desatualizado: atualize aqui embaixo' : 'Tem versão nova do programa do PC: atualize aqui embaixo'));
       lines.push(h('p', { class: 'note' }, 'Está tudo certo: não precisa reconectar.'));
-      if (cable !== true) lines[lines.length - 1].textContent = 'Conectado. Só o microfone precisa ser configurado neste PC.';
+      if (cable !== true || health.pcUpd) lines[lines.length - 1].textContent = 'Conectado. Veja os itens em amarelo.';
     }
+    if (!info) await checkHealth(true);
+    if (health.appUpd) lines.splice(lines.length - (info ? 1 : 0), 0, line(null, 'Tem versão nova do app do celular'),
+      h('button', { class: 'primary', style: 'width:100%;margin-top:4px', onclick: () => updateApp() }, '🔄 Atualizar o app do celular'));
     box.replaceChildren(...lines);
   })();
   return box;

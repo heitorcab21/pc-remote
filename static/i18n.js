@@ -20,6 +20,12 @@
   const RAW = `
 Mouse e teclado¦Mouse & keyboard¦Ratón y teclado
 Idioma¦Language¦Idioma
+Algo precisa de atenção: toque para ver¦Something needs attention: tap to see¦Algo necesita atención: toca para ver
+Programa do PC desatualizado: atualize aqui embaixo¦PC program out of date: update it below¦Programa del PC desactualizado: actualízalo abajo
+Tem versão nova do programa do PC: atualize aqui embaixo¦A new PC program version is out: update it below¦Hay una versión nueva del programa del PC: actualízalo abajo
+Conectado. Veja os itens em amarelo.¦Connected. See the items in yellow.¦Conectado. Mira los elementos en amarillo.
+Tem versão nova do app do celular¦A new phone app version is out¦Hay una versión nueva de la app del teléfono
+🔄 Atualizar o app do celular¦🔄 Update the phone app¦🔄 Actualizar la app del teléfono
 , e mídia¦, and media¦, y multimedia
 Abra pelo¦Open it through the¦Ábrelo por el
 toque em¦tap¦toca
