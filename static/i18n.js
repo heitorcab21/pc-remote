@@ -20,6 +20,9 @@
   const RAW = `
 Mouse e teclado¦Mouse & keyboard¦Ratón y teclado
 Idioma¦Language¦Idioma
+Instalar o app no celular¦Install the app on your phone¦Instalar la app en el teléfono
+Fica na tela inicial, abre em tela cheia e funciona como um app¦Lives on your home screen, opens full screen and works like an app¦Queda en la pantalla de inicio, abre a pantalla completa y funciona como una app
+App instalado! Abra pelo ícone na tela inicial¦App installed! Open it from the home screen icon¦¡App instalada! Ábrela desde el icono en la pantalla de inicio
 Algo precisa de atenção: toque para ver¦Something needs attention: tap to see¦Algo necesita atención: toca para ver
 Programa do PC desatualizado: atualize aqui embaixo¦PC program out of date: update it below¦Programa del PC desactualizado: actualízalo abajo
 Tem versão nova do programa do PC: atualize aqui embaixo¦A new PC program version is out: update it below¦Hay una versión nueva del programa del PC: actualízalo abajo

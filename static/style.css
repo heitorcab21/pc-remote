@@ -511,3 +511,10 @@ body.mirror-mode #scrollStrip { background: rgba(18,22,27,.28); border-color: rg
 .conn-card .conn-badge { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%;
   background: #f2c94c; color: #1a1400; font-weight: 900; font-size: 16px; line-height: 1; box-shadow: 0 0 0 3px rgba(242,201,76,.25); }
 .conn-card .conn-badge.hidden { display: none; }
+
+/* botão "Instalar o app" (só para quem abriu pelo navegador) */
+.install-card { display: flex; align-items: center; gap: 12px; width: 100%; margin: 0 0 10px; padding: 12px 14px; border-radius: 16px;
+  border: 1.5px solid #22c55e; background: #0d2416; color: #fff; text-align: left; font: inherit; cursor: pointer; }
+.install-card img { width: 44px; height: 44px; border-radius: 11px; flex-shrink: 0; }
+.install-card .main-txt b { font-size: 16px; }
+.install-card .main-txt span { font-size: 12.5px; opacity: .8; }

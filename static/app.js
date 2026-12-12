@@ -283,7 +283,12 @@ function renderHome() {
     h('div', { class: 'main-txt' }, h('b', {}, 'Espelhar tela + mouse e teclado'),
       h('span', {}, 'Veja a tela do PC e controle tudo dali')),
     h('div', { class: 'main-go' }, '›'));
-  view.append(conn, main, mirrorCard,
+  // quem abriu pelo link e ainda não instalou: botão de instalar (some depois de instalado)
+  const inst = HOSTED && !isStandalone() && !installedOk ? h('button', { class: 'install-card', onclick: installApp },
+    h('img', { src: 'static/icon-192.png', alt: '' }),
+    h('span', { class: 'main-txt' }, h('b', {}, 'Instalar o app no celular'), h('span', {}, 'Fica na tela inicial, abre em tela cheia e funciona como um app')),
+    h('span', { class: 'conn-go' }, '›')) : '';
+  view.append(inst, conn, main, mirrorCard,
     h('h2', {}, 'Ações rápidas', h('span', { class: 'grow' }), h('button', { onclick: editQuick }, 'editar')),
     renderQuick(), h('h2', { class: 'more-title' }, 'Outras funções'), search, body);
   const draw = () => {
@@ -1587,7 +1592,8 @@ function renderSettings() {
     h('h2', {}, 'Sobre'), h('p', { class: 'note' }, `PC Remote versão ${window.PCR_VERSION || 'local'} · ${remotes.length} controles · conectado a ${serverHost()}. Sem anúncios, sem assinatura.`),
     h('button', { class: 'secondary', style: 'width:100%', onclick: updateApp }, '🔄 Atualizar o app (buscar versão nova)'));
 }
-let deferredInstall = null;
+let deferredInstall = null, installedOk = false;
+window.addEventListener('appinstalled', () => { installedOk = true; document.querySelectorAll('.install-card').forEach((e) => e.remove()); });
 const installBtn = h('button', { class: 'primary hidden', onclick: async () => { if (!deferredInstall) return; deferredInstall.prompt(); deferredInstall = null; installBtn.classList.add('hidden'); } }, '📲 Instalar como app');
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; installBtn.classList.remove('hidden'); });
 
@@ -1625,10 +1631,11 @@ function connBanner(show) {
 // ---------- página inicial do GitHub: instalar app + baixar .exe + conectar
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 async function installApp() {
-  if (deferredInstall) { deferredInstall.prompt(); const r = await deferredInstall.userChoice.catch(() => ({})); deferredInstall = null; if (r.outcome === 'accepted') toast('App instalado!'); return; }
+  if (deferredInstall) { deferredInstall.prompt(); const r = await deferredInstall.userChoice.catch(() => ({})); deferredInstall = null; if (r.outcome === 'accepted') { toast('App instalado! Abra pelo ícone na tela inicial'); installedOk = true; document.querySelectorAll('.install-card').forEach((e) => e.remove()); } return; }
   openSheet('Instalar no celular', [], (b) => b.append(h('div', { class: 'note', html:
     '<b>Android (Chrome):</b> toque no menu <b>⋮</b> → <b>Instalar app</b> (ou "Adicionar à tela inicial").<br><br>' +
-    '<b>iPhone (Safari):</b> toque em <b>Compartilhar</b> → <b>Adicionar à Tela de Início</b>.' })));
+    '<b>iPhone (Safari):</b> toque em <b>Compartilhar</b> → <b>Adicionar à Tela de Início</b>.<br><br>' +
+    'Se a opção não aparecer, o app talvez já esteja instalado: procure o ícone <b>PC Remote</b> na tela inicial.' })));
 }
 // ---------- leitor de QR code com a câmera (dentro do app)
 function parsePairing(text) {
