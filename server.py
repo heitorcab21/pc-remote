@@ -1477,6 +1477,8 @@ def build_app():
 
 PAIR_URL = lambda: f"http://localhost:{CFG['http_port']}/pair"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+# liga/desliga do Gerenciador de Tarefas (Aplicativos de inicialização): vale mais que a chave Run
+APPROVED_KEY = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 
 def save_config():
     CONFIG_FILE.write_text(json.dumps(CFG, indent=2), "utf-8")
@@ -1487,8 +1489,24 @@ def autostart_command():
     pyw = Path(sys.executable).with_name("pythonw.exe")
     return f'"{pyw if pyw.exists() else sys.executable}" "{Path(__file__).resolve()}" --startup'
 
-def set_autostart(on):
-    """Liga/desliga 'Iniciar com o Windows' (chave Run do usuário, não precisa de administrador)."""
+def autostart_on():
+    """Situação real: registrado para iniciar E não desativado no Gerenciador de Tarefas."""
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+            winreg.QueryValueEx(k, "PCRemote")
+    except OSError:
+        return False
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, APPROVED_KEY) as k:
+            v = winreg.QueryValueEx(k, "PCRemote")[0]
+        return not (v and v[0] & 1)          # 1º byte ímpar = desativado pelo Windows
+    except OSError:
+        return True                          # sem registro ali = permitido
+
+def set_autostart(on, unblock=False):
+    """Liga/desliga 'Iniciar com o Windows' (chave Run do usuário, não precisa de administrador).
+    unblock: a pessoa pediu para ligar, então também reativa no Gerenciador de Tarefas."""
     import winreg
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
@@ -1499,6 +1517,9 @@ def set_autostart(on):
                     winreg.DeleteValue(k, "PCRemote")
                 except FileNotFoundError:
                     pass
+        if on and unblock and not autostart_on():
+            with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, APPROVED_KEY, 0, winreg.KEY_SET_VALUE) as k:
+                winreg.SetValueEx(k, "PCRemote", 0, winreg.REG_BINARY, bytes([2]) + bytes(11))
         CFG["autostart"] = bool(on)
         save_config()
     except OSError as e:
@@ -1616,8 +1637,15 @@ def run_window(on_quit, startup):
     tk.Label(root, text=f"Endereço deste PC: {ip}   •   o celular precisa estar no mesmo Wi-Fi",
              fg=MUTED, bg=BG, font=(F, 10)).pack()
 
-    auto = tk.BooleanVar(value=bool(CFG.get("autostart")))
-    tk.Checkbutton(root, text="Iniciar com o Windows", variable=auto, command=lambda: set_autostart(auto.get()),
+    auto = tk.BooleanVar(value=autostart_on())
+    def toggle_autostart(on):
+        set_autostart(on, unblock=True)
+        sync_autostart()
+    def sync_autostart():   # a caixinha e o menu do ícone mostram a situação real
+        auto.set(autostart_on())
+        if icon is not None:
+            icon.update_menu()
+    tk.Checkbutton(root, text="Iniciar com o Windows", variable=auto, command=lambda: toggle_autostart(auto.get()),
                    fg=FG, bg=BG, selectcolor=CARD, activebackground=BG, activeforeground=FG,
                    font=(F, 11)).pack(pady=(12, 4))
     btns = tk.Frame(root, bg=BG)
@@ -1675,7 +1703,7 @@ def run_window(on_quit, startup):
             menu = pystray.Menu(
                 pystray.MenuItem("Abrir PC Remote", lambda: UI_QUEUE.put("show"), default=True),
                 pystray.MenuItem("Iniciar com o Windows", lambda: UI_QUEUE.put("autostart"),
-                                 checked=lambda item: bool(CFG.get("autostart"))),
+                                 checked=lambda item: autostart_on()),
                 pystray.MenuItem("Abrir pasta de dados", lambda: os.startfile(DATA)),
                 pystray.Menu.SEPARATOR,
                 pystray.MenuItem("Sair (desligar o PC Remote)", lambda: UI_QUEUE.put("quit")),
@@ -1687,6 +1715,8 @@ def run_window(on_quit, startup):
             icon = None
 
     def tick():
+        if auto.get() != autostart_on():     # mudou no Gerenciador de Tarefas com a janela aberta
+            sync_autostart()
         n = len(CLIENTS)
         if n:
             mic = "  •  🎤 microfone do celular ligado" if MIC_STATE["active"] else ""
@@ -1712,8 +1742,7 @@ def run_window(on_quit, startup):
                 if m == "show":
                     show()
                 elif m == "autostart":
-                    set_autostart(not CFG.get("autostart"))
-                    auto.set(bool(CFG.get("autostart")))
+                    toggle_autostart(not autostart_on())
                 elif m == "quit":
                     quit_all()
                     return
