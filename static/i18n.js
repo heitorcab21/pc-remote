@@ -624,6 +624,9 @@ Projetar¦Project¦Proyectar
   const L = (en, es) => (COL === 1 ? en : es);
   const PATTERNS = [
     [/^Conectado ao PC "(.+)"$/, (m) => L(`Connected to PC "${m[1]}"`, `Conectado al PC "${m[1]}"`)],
+    [/^Programa do PC: versão (.+) \(desatualizada: atualize aqui embaixo\)$/, (m) => L(`PC program: version ${m[1]} (out of date: update it below)`, `Programa del PC: versión ${m[1]} (desactualizada: actualízalo abajo)`)],
+    [/^Programa do PC: versão (.+)\. Tem a (.+): atualize aqui embaixo$/, (m) => L(`PC program: version ${m[1]}. ${m[2]} is out: update it below`, `Programa del PC: versión ${m[1]}. Ya salió la ${m[2]}: actualízalo abajo`)],
+    [/^Programa do PC: versão (.+) \(a mais nova\)$/, (m) => L(`PC program: version ${m[1]} (latest)`, `Programa del PC: versión ${m[1]} (la más nueva)`)],
     [/^Programa do PC: versão (.+)$/, (m) => L(`PC program: version ${m[1]}`, `Programa del PC: versión ${m[1]}`)],
     [/^Versão no PC: ([^.]+(?:\.\d+)*)\. ?(.*)$/, (m) => L(`Version on the PC: ${m[1]}. `, `Versión en el PC: ${m[1]}. `) + (tr(m[2]) || '')],
     [/^Você já está na versão mais nova \((.+)\)$/, (m) => L(`You already have the newest version (${m[1]})`, `Ya tienes la versión más nueva (${m[1]})`)],

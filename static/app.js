@@ -849,6 +849,8 @@ async function checkHealth(force = false) {
   updBadge();
   return health;
 }
+setInterval(() => checkHealth(true), 600000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkHealth(); });
 function healthProblem() { return health.pc === false || !!health.pcUpd || !!health.appUpd; }
 function updBadge() { const b = $('.conn-badge'); if (b) b.classList.toggle('hidden', !healthProblem()); }
 
@@ -865,13 +867,14 @@ function pcStatusBox() {
       lines.push(line(false, 'Sem conexão com o PC. Confira se o PC Remote está aberto no computador e se os dois estão no mesmo Wi-Fi; se mudou de PC, escaneie o QR code dele.'));
     } else {
       lines.push(line(true, `Conectado ao PC "${info.host}"`));
-      lines.push(line(true, `Programa do PC: versão ${info.version}`));
+      await checkHealth(true);
+      lines.push(health.pcUpd === 'old' ? line(null, `Programa do PC: versão ${info.version} (desatualizada: atualize aqui embaixo)`)
+        : health.pcUpd ? line(null, `Programa do PC: versão ${info.version}. Tem a ${health.pcUpd}: atualize aqui embaixo`)
+        : line(true, `Programa do PC: versão ${info.version} (a mais nova)`));
       const cable = await micCheckCable();
       lines.push(cable === true ? line(true, 'Microfone do celular pronto neste PC')
         : cable === null ? line(null, 'Microfone: atualize o programa do PC')
         : line(null, 'Microfone ainda não configurado neste PC (toque em 🎤 para configurar)'));
-      await checkHealth(true);
-      if (health.pcUpd) lines.push(line(null, health.pcUpd === 'old' ? 'Programa do PC desatualizado: atualize aqui embaixo' : 'Tem versão nova do programa do PC: atualize aqui embaixo'));
       lines.push(h('p', { class: 'note' }, 'Está tudo certo: não precisa reconectar.'));
       if (cable !== true || health.pcUpd) lines[lines.length - 1].textContent = 'Conectado. Veja os itens em amarelo.';
     }
@@ -898,8 +901,8 @@ function pcUpdateBox() {
   const check = async () => {
     btn.disabled = true; msg.textContent = 'Buscando atualização...';
     let r;
-    try { r = await api('/api/update'); }
-    catch {
+    try { r = await api('/api/update'); health.pcUpd = r.available ? r.latest : false; updBadge(); }
+    catch { health.pcUpd = 'old'; updBadge();
       msg.innerHTML = 'O programa do PC é de uma versão antiga, sem atualização automática. Só desta vez: no PC, clique no ícone do PC Remote perto do relógio → <b>Sair</b>, baixe o <b>PCRemote.exe</b> novo e abra. Depois disso as atualizações são por aqui.';
       btn.textContent = '🖥 Abrir a página de download no PC'; btn.disabled = false;
       btn.onclick = () => act('url:' + (window.PCR_PAGES_URL || 'https://heitorcab21.github.io/pc-remote/'));
@@ -915,7 +918,7 @@ function pcUpdateBox() {
         const t0 = Date.now();
         const wait = async () => {   // espera o PC Remote voltar com a versão nova
           if (Date.now() - t0 > 120000) { msg.textContent = 'Demorou demais. Confira a janela do PC Remote no PC.'; btn.disabled = false; return; }
-          try { const i = await api('/api/info'); if (i.version === r.latest) { toast('PC atualizado para ' + r.latest); check(); return; } } catch { }
+          try { const i = await api('/api/info'); if (i.version === r.latest) { toast('PC atualizado para ' + r.latest); health.pcUpd = false; updBadge(); check(); return; } } catch { }
           setTimeout(wait, 2000);
         };
         setTimeout(wait, 4000);
