@@ -404,7 +404,7 @@ label.check input { width: 22px; height: 22px; accent-color: var(--accent); }
 #kbCad { padding: 0 5px; }
 
 /* na tela Mouse e teclado: sem ⌨ e ⚙ no alto (já existem na tela); bolinha de conexão no canto direito, maior */
-body.fullview #kbBtn, body.fullview #settingsBtn { display: none; }
+body.fullview #kbBtn { display: none; }
 body.fullview #status { margin-left: auto; margin-right: 6px; }
 #status { width: 12px; height: 12px; }
 #qrBtn.hidden { display: none; }
@@ -479,7 +479,6 @@ body.mirror-mode #scrollStrip { background: rgba(18,22,27,.28); border-color: rg
 .tool.scr-tool small { font-size: 9.5px; line-height: 1; }
 .tool.scr-tool.on { background: #1e6fd9; color: #fff; border-color: #4a8fe8; }
 
-body.fullview #bar #settingsBtn { display: none; }
 
 /* zoom da tela do PC: com zoom a imagem rola livre dentro da caixa */
 #mirrorBox.zoomed { display: block !important; }
@@ -492,3 +491,9 @@ body.fullview #bar #settingsBtn { display: none; }
 .tool.scr-tool > .ic { display: block; height: 18px !important; min-height: 0 !important; line-height: 0; flex: 0 0 auto; }
 .tool.scr-tool > small { display: block; margin-top: 2px; }
 .tool.scr-tool > .ic, .tool.scr-tool > small { text-align: center; width: 100%; }
+
+/* topo: ... 🎤 (quando ligado) · ⚙ · bolinha — cada um no seu espaço, sem sobrepor */
+#bar #micBtn { order: 17; flex: 0 0 auto; margin-right: 2px; }
+#bar #settingsBtn { order: 19; flex: 0 0 auto; }
+#bar #status { flex: 0 0 auto; }
+#bar #title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

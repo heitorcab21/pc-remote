@@ -283,20 +283,31 @@ def abs_click(fx, fy, mon=1, button=None):
 
 _tl = threading.local()
 
-def grab_jpeg(mon=1, width=1000, quality=60):
+def grab_jpeg(mon=1, width=1000, quality=60, last_key=None):
+    """Foto da tela em JPEG. Com last_key: devolve (None, key) se nada mudou desde a última (economiza Wi-Fi)."""
     sct = getattr(_tl, "sct", None)
     if sct is None:
         sct = _tl.sct = (mss.MSS() if hasattr(mss, 'MSS') else mss.mss())
     mons = sct.monitors
     m = mons[mon] if 0 < mon < len(mons) else mons[1]
     shot = sct.grab(m)
+    pt = wintypes.POINT()
+    user32.GetCursorPos(ctypes.byref(pt))
+    key = None
+    if last_key is not None:
+        raw = shot.raw
+        key = (hash(bytes(raw[::4093])), pt.x, pt.y, width, quality)
+        if key == last_key:
+            return None, key
     img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
     scale = 1.0
     if width and width < img.width:
-        scale = width / img.width
-        img = img.resize((width, max(1, int(img.height * scale))), Image.BILINEAR)
-    pt = wintypes.POINT()
-    user32.GetCursorPos(ctypes.byref(pt))
+        f = img.width // width                     # reduzir por inteiro é bem mais rápido que redimensionar
+        if f >= 2:
+            img = img.reduce(f)
+        if width < img.width * 0.95:
+            img = img.resize((width, max(1, int(img.height * width / img.width))), Image.BILINEAR)
+        scale = img.width / shot.size[0]
     cx, cy = (pt.x - m["left"]) * scale, (pt.y - m["top"]) * scale
     if 0 <= cx < img.width and 0 <= cy < img.height:
         d = ImageDraw.Draw(img)
@@ -305,6 +316,8 @@ def grab_jpeg(mon=1, width=1000, quality=60):
                   fill=(255, 255, 255), outline=(0, 0, 0))
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=int(quality))
+    if last_key is not None:
+        return buf.getvalue(), key
     return buf.getvalue()
 
 # ---------------------------------------------------------------- janelas
@@ -1133,6 +1146,43 @@ async def mjpeg(request):
         pass
     return resp
 
+async def screen_ws(request):
+    """Espelhamento sob demanda: o celular pede a próxima imagem só depois de mostrar a anterior.
+    Assim nunca acumula atraso (a imagem é sempre a mais recente) e a velocidade se ajusta ao Wi-Fi."""
+    if mss is None:
+        return web.Response(status=503, text="Instale mss e pillow")
+    ws = web.WebSocketResponse(heartbeat=20)
+    await ws.prepare(request)
+    opt = {"mon": 1, "w": 1280, "q": 65, "fps": 20}
+    key = ("init",)
+    try:
+        async for msg in ws:
+            if msg.type != WSMsgType.TEXT:
+                continue
+            try:
+                d = json.loads(msg.data)
+            except Exception:
+                continue
+            if d.get("opt"):
+                for k in ("mon", "w", "q", "fps"):
+                    if k in d["opt"]:
+                        opt[k] = int(d["opt"][k])
+                key = ("init",)
+            # manda a próxima imagem que for diferente da anterior (sem mudança, espera um pouquinho e olha de novo)
+            t_end = time.monotonic() + 1.0
+            while not ws.closed:
+                t0 = time.monotonic()
+                jpg, key = await run_blocking(grab_jpeg, opt["mon"], opt["w"], opt["q"], key)
+                if jpg is not None or time.monotonic() > t_end:
+                    if jpg is None:   # 1 s sem mudar: manda mesmo assim, para o celular saber que está vivo
+                        jpg, key = await run_blocking(grab_jpeg, opt["mon"], opt["w"], opt["q"], ("x",))
+                    await ws.send_bytes(jpg)
+                    break
+                await asyncio.sleep(max(0.0, 1 / max(1, min(30, opt["fps"])) - (time.monotonic() - t0)))
+    except (ConnectionResetError, asyncio.CancelledError, RuntimeError):
+        pass
+    return ws
+
 async def shot(request):
     q = request.query
     jpg = await run_blocking(grab_jpeg, int(q.get("mon", 1)), int(q.get("w", 1000)), int(q.get("q", 60)))
@@ -1403,6 +1453,7 @@ def build_app():
     r.add_post("/api/update", api_update)
     r.add_post("/api/mic/install", mic_install)
     r.add_get("/mjpeg", mjpeg)
+    r.add_get("/screen", screen_ws)
     r.add_get("/shot", shot)
     r.add_get("/a/{act:.+}", action_url)
     r.add_get("/api/info", api_info)

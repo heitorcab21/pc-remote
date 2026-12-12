@@ -578,7 +578,7 @@ function viewTrackpad(r, opts = {}) {
       rep(svgI(SPK + '<path d="M15.5 12h6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>'), 'Abaixar volume (segure para repetir)', 'voldown'),
       rep(svgI(SPK + '<path d="M16 9.5l5 5M21 9.5l-5 5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>'), 'Silenciar / tirar do mudo', 'mute', false),
       tool(h('span', { class: 'ic', html: `<svg viewBox="0 0 29 24" width="29" height="24" aria-hidden="true">${PROJ}<circle cx="26.6" cy="14.75" r="1.7" fill="#ff4d4f"/></svg>` }), 'Print: recortar a tela (Win+Shift+S)', () => { buzz(); send({ t: 'key', k: 'win+shift+s' }); }, 'print-tool'),
-      scrBtn),
+      opts.mirror ? scrBtn : null),
     h('div', { class: 'pad-quick' },
       h('button', { class: 'tool q-clip', title: 'Área de transferência (copiar e colar entre celular e PC)', onclick: () => clipSheet() },
         svgI('<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M9 4h6v3H9zM9 5.5H6v15h12v-15h-3"/><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M9 11h6M9 15h4"/>', 20)),
@@ -1160,14 +1160,39 @@ function mirrorPanel() {
       h('p', { class: 'note' }, 'No modo "Tocar na tela", faça pinça com dois dedos para dar zoom na imagem.'));
   });
 
-  const Q = { low: [640, 40, 8], med: [1000, 55, 12], high: [1400, 70, 15], max: [1920, 82, 20] };
-  let alive = true;
+  const Q = { low: [640, 50, 15], med: [1280, 62, 24], high: [1280, 80, 24], max: [1920, 82, 24] };
+  let alive = true, sock = null, useWs = true, shown = 0;
+  const opt = () => { const [w, q, fps] = Q[qSel.value]; return { mon: +monSel.value, w, q, fps }; };
+  // modo novo (PC Remote 1.5.3+): o celular pede uma imagem de cada vez, sempre a mais recente, sem acumular atraso
+  const startWs = () => {
+    if (sock) { const o = sock; sock = null; o.close(); }
+    let got = false;
+    const w = sock = new WebSocket(SERVER.replace(/^http/, 'ws') + `/screen?t=${encodeURIComponent(TOKEN)}`);
+    w.binaryType = 'blob';
+    w.onopen = () => w.send(JSON.stringify({ opt: opt() }));
+    w.onmessage = (e) => {
+      if (sock !== w) return;
+      got = true;
+      w.send('{}');                                    // já pede a próxima enquanto esta aparece
+      const u = URL.createObjectURL(e.data), prev = img.dataset.u;
+      img.src = u; img.dataset.u = u; shown++;
+      if (prev) setTimeout(() => URL.revokeObjectURL(prev), 1000);
+    };
+    w.onclose = () => {
+      if (sock !== w || !alive) return;
+      sock = null;
+      if (!got) { useWs = false; start(); }            // programa do PC antigo: usa o modo antigo
+      else setTimeout(() => { if (alive && !sock && !document.hidden) start(); }, 1000);
+    };
+  };
   const start = () => {
     if (!alive) return;
-    const [w, q, fps] = Q[qSel.value];
-    img.src = SERVER + `/mjpeg?mon=${monSel.value}&w=${w}&q=${q}&fps=${fps}&t=${encodeURIComponent(TOKEN)}&_=${Date.now()}`;
+    if (useWs) return startWs();
+    const { mon, w, q, fps } = opt();
+    img.src = SERVER + `/mjpeg?mon=${mon}&w=${w}&q=${q}&fps=${Math.min(fps, 15)}&t=${encodeURIComponent(TOKEN)}&_=${Date.now()}`;
   };
-  monSel.onchange = start; qSel.onchange = () => { settings.mirrorQ = qSel.value; saveSettings(); start(); };
+  const restart = () => { if (sock && sock.readyState === 1) sock.send(JSON.stringify({ opt: opt() })); else start(); };
+  monSel.onchange = restart; qSel.onchange = () => { settings.mirrorQ = qSel.value; saveSettings(); restart(); };
   start();
 
   const pos = (cx, cy) => { const r = img.getBoundingClientRect(); return { x: (cx - r.left) / r.width, y: (cy - r.top) / r.height, px: cx - box.getBoundingClientRect().left + box.scrollLeft, py: cy - box.getBoundingClientRect().top + box.scrollTop }; };
@@ -1206,10 +1231,11 @@ function mirrorPanel() {
     const p = pos(e.clientX, e.clientY); send({ t: 'abs', x: p.x, y: p.y, mon: +monSel.value, b: modeSel.value === 'click' ? 'left' : null });
   });
   img.addEventListener('contextmenu', (e) => e.preventDefault());
-  img.onerror = () => { setTimeout(() => { if (alive) start(); }, 1500); };
-  const vis = () => { if (document.hidden) img.src = ''; else start(); };
+  img.onerror = () => { if (!useWs) setTimeout(() => { if (alive) start(); }, 1500); };
+  const halt = () => { if (sock) { const o = sock; sock = null; o.close(); } if (!useWs) img.src = ''; };
+  const vis = () => { if (document.hidden) halt(); else start(); };
   document.addEventListener('visibilitychange', vis);
-  const stop = () => { alive = false; img.src = ''; document.removeEventListener('visibilitychange', vis); document.body.classList.remove('mirror-direct'); };
+  const stop = () => { alive = false; halt(); img.removeAttribute('src'); document.removeEventListener('visibilitychange', vis); document.body.classList.remove('mirror-direct'); };
   applyMode();
   return { el, stop, options };
 }
