@@ -20,6 +20,9 @@
   const RAW = `
 Mouse e teclado¦Mouse & keyboard¦Ratón y teclado
 Idioma¦Language¦Idioma
+Instalar no iPhone¦Install on iPhone¦Instalar en iPhone
+Preparando a instalação...¦Getting the install ready...¦Preparando la instalación...
+O app já está instalado: abra pelo ícone PC Remote na tela inicial¦The app is already installed: open it from the PC Remote icon on your home screen¦La app ya está instalada: ábrela desde el icono PC Remote en la pantalla de inicio
 Instalar o app no celular¦Install the app on your phone¦Instalar la app en el teléfono
 Fica na tela inicial, abre em tela cheia e funciona como um app¦Lives on your home screen, opens full screen and works like an app¦Queda en la pantalla de inicio, abre a pantalla completa y funciona como una app
 App instalado! Abra pelo ícone na tela inicial¦App installed! Open it from the home screen icon¦¡App instalada! Ábrela desde el icono en la pantalla de inicio

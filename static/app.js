@@ -288,6 +288,7 @@ function renderHome() {
     h('img', { src: 'static/icon-192.png', alt: '' }),
     h('span', { class: 'main-txt' }, h('b', {}, 'Instalar o app no celular'), h('span', {}, 'Fica na tela inicial, abre em tela cheia e funciona como um app')),
     h('span', { class: 'conn-go' }, '›')) : '';
+  if (inst) appAlreadyInstalled().then((y) => { if (y) installDone(); });
   view.append(inst, conn, main, mirrorCard,
     h('h2', {}, 'Ações rápidas', h('span', { class: 'grow' }), h('button', { onclick: editQuick }, 'editar')),
     renderQuick(), h('h2', { class: 'more-title' }, 'Outras funções'), search, body);
@@ -1630,12 +1631,33 @@ function connBanner(show) {
 
 // ---------- página inicial do GitHub: instalar app + baixar .exe + conectar
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+// Chrome/Android sabe dizer se o app já está instalado (precisa do "related_applications" no manifest)
+async function appAlreadyInstalled() {
+  try { return !!(navigator.getInstalledRelatedApps && (await navigator.getInstalledRelatedApps()).length); } catch { return false; }
+}
+function installDone() { installedOk = true; document.querySelectorAll('.install-card').forEach((e) => e.remove()); }
 async function installApp() {
-  if (deferredInstall) { deferredInstall.prompt(); const r = await deferredInstall.userChoice.catch(() => ({})); deferredInstall = null; if (r.outcome === 'accepted') { toast('App instalado! Abra pelo ícone na tela inicial'); installedOk = true; document.querySelectorAll('.install-card').forEach((e) => e.remove()); } return; }
+  if (isIOS()) {      // iPhone: a Apple não deixa abrir a instalação por botão, só pelo Compartilhar
+    openSheet('Instalar no iPhone', [], (b) => b.append(h('div', { class: 'note', html:
+      '1. Toque em <b>Compartilhar</b> (o quadrado com a seta, embaixo no Safari).<br>2. Toque em <b>Adicionar à Tela de Início</b>.<br>3. Toque em <b>Adicionar</b>.<br><br>Precisa ser pelo <b>Safari</b>.' })));
+    return;
+  }
+  if (!deferredInstall) {   // Android: o Chrome às vezes demora uns segundos para liberar a instalação
+    toast('Preparando a instalação...');
+    const t0 = Date.now();
+    while (!deferredInstall && Date.now() - t0 < 3500) await new Promise((r) => setTimeout(r, 150));
+  }
+  if (deferredInstall) {
+    const ev = deferredInstall; deferredInstall = null;
+    ev.prompt(); const r = await ev.userChoice.catch(() => ({}));
+    if (r.outcome === 'accepted') { toast('App instalado! Abra pelo ícone na tela inicial'); installDone(); }
+    return;
+  }
+  if (await appAlreadyInstalled()) { toast('O app já está instalado: abra pelo ícone PC Remote na tela inicial'); installDone(); return; }
   openSheet('Instalar no celular', [], (b) => b.append(h('div', { class: 'note', html:
-    '<b>Android (Chrome):</b> toque no menu <b>⋮</b> → <b>Instalar app</b> (ou "Adicionar à tela inicial").<br><br>' +
-    '<b>iPhone (Safari):</b> toque em <b>Compartilhar</b> → <b>Adicionar à Tela de Início</b>.<br><br>' +
-    'Se a opção não aparecer, o app talvez já esteja instalado: procure o ícone <b>PC Remote</b> na tela inicial.' })));
+    'Este navegador não abriu a instalação automática. Toque no menu <b>⋮</b> (canto de cima) → <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.<br><br>' +
+    'Funciona melhor pelo <b>Chrome</b>. Se a opção não aparecer, o app já pode estar instalado: procure o ícone <b>PC Remote</b> na tela inicial.' })));
 }
 // ---------- leitor de QR code com a câmera (dentro do app)
 function parsePairing(text) {

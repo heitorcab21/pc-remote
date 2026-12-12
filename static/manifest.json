@@ -53,5 +53,6 @@
       "url": "./?remote=trackpad"
     }
   ],
+  "related_applications": [{ "platform": "webapp", "url": "https://heitorcab21.github.io/pc-remote/manifest.json" }],
   "id": "pc-remote"
 }
