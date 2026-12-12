@@ -1133,8 +1133,19 @@ function mirrorPanel() {
   const modeSel = h('select', { title: 'O que o toque na imagem faz' }, h('option', { value: 'click' }, 'Toque = clique'), h('option', { value: 'move' }, 'Toque = só mover'), h('option', { value: 'view' }, 'Só assistir'));
   modeSel.value = settings.mirrorMode || 'click';
   modeSel.onchange = () => { settings.mirrorMode = modeSel.value; saveSettings(); };
+  // zoom: pinça com dois dedos na imagem (ou o botão, que volta para 1x); com zoom, um dedo arrasta a imagem
   let zoom = 1;
-  const zoomBtn = h('button', { class: 'secondary', title: 'Ampliar a imagem', onclick: () => { zoom = zoom >= 3 ? 1 : zoom + 1; img.style.width = zoom * 100 + '%'; zoomBtn.textContent = `🔍 ${zoom}x`; } }, '🔍 1x');
+  const setZoom = (z, cx, cy) => {
+    const old = zoom; zoom = Math.max(1, Math.min(5, z));
+    const br = box.getBoundingClientRect();
+    const fx = cx == null ? br.width / 2 : cx - br.left, fy = cy == null ? br.height / 2 : cy - br.top;
+    const ix = box.scrollLeft + fx, iy = box.scrollTop + fy;   // ponto da imagem debaixo dos dedos fica no lugar
+    box.classList.toggle('zoomed', zoom > 1.01);
+    img.style.width = zoom * 100 + '%';
+    box.scrollLeft = ix * zoom / old - fx; box.scrollTop = iy * zoom / old - fy;
+    zoomBtn.textContent = zoom > 1.01 ? `🔍 ${zoom.toFixed(1).replace('.0', '')}x ✕` : '🔍 1x';
+  };
+  const zoomBtn = h('button', { class: 'secondary', title: 'Zoom: faça pinça na imagem. Toque aqui para voltar ao normal', onclick: () => { if (zoom > 1.01) setZoom(1); else { setZoom(2); toast('Dica: faça pinça na imagem para dar zoom'); } } }, '🔍 1x');
   const img = h('img', { id: 'mirrorImg', alt: 'Tela do PC', draggable: 'false' });
   const box = h('div', { id: 'mirrorBox' }, img);
   const el = h('div', { class: 'mirror-pane' }, h('div', { class: 'mirror-tools' }, monSel, qSel, modeSel, zoomBtn), box);
@@ -1151,7 +1162,18 @@ function mirrorPanel() {
 
   const pos = (cx, cy) => { const r = img.getBoundingClientRect(); return { x: (cx - r.left) / r.width, y: (cy - r.top) / r.height, px: cx - box.getBoundingClientRect().left + box.scrollLeft, py: cy - box.getBoundingClientRect().top + box.scrollTop }; };
   const mark = (p) => { const m = h('div', { class: 'tapmark', style: `left:${p.px}px;top:${p.py}px` }); box.append(m); setTimeout(() => m.remove(), 450); };
-  let st = null, holdT, lastTap = 0;
+  let st = null, holdT, lastTap = 0, pz = null;
+  const dist2 = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  box.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 2) { pz = { d: dist2(e.touches), z: zoom }; st = null; clearTimeout(holdT); }
+  }, { passive: true });
+  box.addEventListener('touchmove', (e) => {
+    if (e.touches.length !== 2 || !pz) return;
+    e.preventDefault();
+    const t = e.touches;
+    setZoom(pz.z * dist2(t) / pz.d, (t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2);
+  }, { passive: false });
+  box.addEventListener('touchend', (e) => { if (e.touches.length < 2) pz = null; if (zoom < 1.08 && zoom !== 1) setZoom(1); });
   img.addEventListener('touchstart', (e) => {
     if (e.touches.length > 1 || modeSel.value === 'view') { st = null; clearTimeout(holdT); return; }
     const t = e.touches[0]; st = { x: t.clientX, y: t.clientY, time: Date.now(), held: false };

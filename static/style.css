@@ -480,3 +480,8 @@ body.mirror-mode #pad .hint { display: none; }
 .tool.scr-tool.on { background: #1e6fd9; color: #fff; border-color: #4a8fe8; }
 
 body.fullview #bar #settingsBtn { display: none; }
+
+/* zoom da tela do PC: com zoom a imagem rola livre dentro da caixa */
+#mirrorBox.zoomed { display: block !important; }
+#mirrorImg { max-width: none; }
+.mirror-pane .mirror-tools { flex-shrink: 0; }
