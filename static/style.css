@@ -356,7 +356,7 @@ label.check input { width: 22px; height: 22px; accent-color: var(--accent); }
 @media not ((orientation: landscape) and (max-height: 560px)) {
   .pad-tools { flex-wrap: nowrap; max-width: none; right: 8px; justify-content: space-between; }
   .pad-tools .fs-tool { order: 5; }
-  .pad-tools .gear-tool { order: 6; }
+  .pad-tools .gear-tool, .pad-tools .scr-tool { order: 6; }
   .pad-quick .q-desk { order: 1; }
   .pad-quick .q-clip { order: 2; }
   .pad-tools .tool { flex: 0 1 44px; min-width: 34px; }
@@ -473,3 +473,10 @@ body.mirror-mode #pad .hint { display: none; }
 #bar #settingsBtn { color: #c2c9d1; margin-right: 10px; display: inline-flex; align-items: center; justify-content: center; }
 
 #bar #fsExitBtn { order: 18; margin-right: 2px; }
+
+/* botão "Tela PC" na lateral (no lugar da engrenagem): azul quando a imagem está aparecendo */
+.tool.scr-tool { flex-direction: column; gap: 1px; color: #c2c9d1; }
+.tool.scr-tool small { font-size: 9.5px; line-height: 1; }
+.tool.scr-tool.on { background: #1e6fd9; color: #fff; border-color: #4a8fe8; }
+
+body.fullview #bar #settingsBtn { display: none; }

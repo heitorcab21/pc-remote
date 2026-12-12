@@ -512,7 +512,7 @@ document.addEventListener('click', autoFullscreen, { passive: true, capture: tru
 // ============================================================ TRACKPAD
 function viewTrackpad(r, opts = {}) {
   view.className = 'full';
-  const mp = opts.mirror ? mirrorPanel() : null;
+  let mp = null;   // imagem da tela do PC (liga/desliga no botão da lateral)
   // só um aviso: não é tocável, o toque passa direto para o trackpad
   const padMsg = h('div', { class: 'pad-msg' });
   const pad = h('div', { id: 'pad' }, h('div', { class: 'pad-center' }, padMsg,
@@ -564,6 +564,8 @@ function viewTrackpad(r, opts = {}) {
     return el;
   };
   const tool = (txt, title, fn, cls = '') => h('button', { class: 'tool ' + cls, title, onclick: fn }, txt);
+  const scrBtn = h('button', { class: 'tool scr-tool', onclick: () => { buzz(); setMirror(!mp); } },
+    h('span', { class: 'ic', html: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M3 4.5h18v11.5H3z"/><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M8 20h8M12 16v4"/></svg>' }), h('small', {}, 'Tela PC'));
   // área de deslizar ocupa a tela toda; botões do mouse juntos no canto inferior direito
   const padWrap = h('div', { class: 'pad-wrap' }, pad, strip,
     h('div', { class: 'pad-tools' },
@@ -574,15 +576,24 @@ function viewTrackpad(r, opts = {}) {
       rep(svgI(SPK + '<path d="M15.5 12h6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>'), 'Abaixar volume (segure para repetir)', 'voldown'),
       rep(svgI(SPK + '<path d="M16 9.5l5 5M21 9.5l-5 5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>'), 'Silenciar / tirar do mudo', 'mute', false),
       tool(h('span', { class: 'ic', html: `<svg viewBox="0 0 29 24" width="29" height="24" aria-hidden="true">${PROJ}<circle cx="26.6" cy="14.75" r="1.7" fill="#ff4d4f"/></svg>` }), 'Print: recortar a tela (Win+Shift+S)', () => { buzz(); send({ t: 'key', k: 'win+shift+s' }); }, 'print-tool'),
-      tool(svgI(GEAR, 27), 'Configurações', () => go('settings'), 'gear-tool')),
+      scrBtn),
     h('div', { class: 'pad-quick' },
       h('button', { class: 'tool q-clip', title: 'Área de transferência (copiar e colar entre celular e PC)', onclick: () => clipSheet() },
         svgI('<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M9 4h6v3H9zM9 5.5H6v15h12v-15h-3"/><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M9 11h6M9 15h4"/>', 20)),
       h('button', { class: 'tool q-desk', title: 'Mostrar a área de trabalho (Win+D)', onclick: () => { buzz(); send({ t: 'key', k: 'win+d' }); } },
         h('span', { html: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M3 4h18v12H3zM5 6v8h14V6zM8 18h8v2H8z"/></svg>' }), h('small', {}, 'Área de trab.'))),
     h('div', { class: 'mouse-cluster' }, mb('Esq.', 'left'), mb('Meio', 'middle'), mb('Dir.', 'right')));
-  if (mp) { view.append(h('div', { class: 'mirror-split' }, mp.el, padWrap)); document.body.classList.add('mirror-mode'); }
-  else view.append(padWrap);
+  const split = h('div', { class: 'mirror-split' }, padWrap);
+  view.append(split);
+  function setMirror(on) {
+    if (on && !mp) { mp = mirrorPanel(); split.prepend(mp.el); }
+    if (!on && mp) { mp.stop(); mp.el.remove(); mp = null; }
+    document.body.classList.toggle('mirror-mode', !!mp);
+    scrBtn.classList.toggle('on', !!mp);
+    scrBtn.title = mp ? 'Esconder a tela do PC' : 'Mostrar a tela do PC aqui';
+    setTitle(mp ? 'Espelhar tela + mouse e teclado' : 'Mouse e teclado');
+  }
+  setMirror(!!opts.mirror);
   document.body.classList.add('fullview');
   dockKb(true);
 
@@ -688,7 +699,7 @@ function viewTrackpad(r, opts = {}) {
   }, { passive: false });
   const stripEnd = () => setEdge(0);
   strip.addEventListener('touchend', stripEnd); strip.addEventListener('touchcancel', stripEnd);
-  cleanup = () => { if (mp) { mp.stop(); document.body.classList.remove('mirror-mode'); } setEdge(0); endPinch(); msgEvents.forEach((ev) => (ev === 'fullscreenchange' ? document : window).removeEventListener(ev, updMsg)); window.removeEventListener('mousemove', mm); if (dragLock) send({ t: 'up', b: 'left' }); if (dragging) send({ t: 'up', b: 'left' }); };
+  cleanup = () => { setMirror(false); setEdge(0); endPinch(); msgEvents.forEach((ev) => (ev === 'fullscreenchange' ? document : window).removeEventListener(ev, updMsg)); window.removeEventListener('mousemove', mm); if (dragLock) send({ t: 'up', b: 'left' }); if (dragging) send({ t: 'up', b: 'left' }); };
 }
 
 // ============================================================ TECLADO ESTENDIDO
