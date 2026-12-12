@@ -12,7 +12,7 @@ const ARROWS = [['', null], ['▲', 'key:up', H], [''], ['◀', 'key:left', H], 
 const SPECIAL = [
   R('trackpad', 'Mouse e teclado', '🖱️', 'Básico', 0, [], { special: 'trackpad' }),
   R('keyboard', 'Teclado dedicado (teclas especiais)', '⌨️', 'Básico', 0, [], { special: 'keyboard' }),
-  R('mirror', 'Duplicação de tela', '🖥️', 'Básico', 0, [], { special: 'mirror' }),
+  R('mirror', 'Espelhar tela + mouse e teclado', '🖥️', 'Básico', 0, [], { special: 'mirror' }),
   R('voice', 'Comandos de voz', '🎙️', 'Básico', 0, [], { special: 'voice' }),
   R('mic', 'Celular como microfone do PC', '🎤', 'Básico', 0, [], { special: 'mic' }),
   R('windows', 'Janelas abertas', '🗔', 'Sistema', 0, [], { special: 'windows' }),

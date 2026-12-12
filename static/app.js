@@ -270,13 +270,18 @@ function renderHome() {
   const conn = h('button', { class: 'conn-card', onclick: () => pcSheet() },
     h('span', { class: 'conn-ic', html: '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M3 3h8v8H3zm2 2v4h4V5zm8-2h8v8h-8zm2 2v4h4V5zM3 13h8v8H3zm2 2v4h4v-4zm8-2h2v2h-2zm2 2h2v2h-2zm-2 2h2v2h-2zm4 0h2v2h-2zm2-4h2v2h-2zm0 4h2v4h-4v-2h2zm-4 2h2v2h-2z"/></svg>' }),
     h('span', { class: 'conn-txt' }, 'Conectar PC'), h('span', { class: 'conn-go' }, '›'));
-  view.append(conn, main,
+  const mirrorCard = h('button', { class: 'mirror-card', onclick: () => go('mirror') },
+    h('div', { class: 'mirror-card-ic' }, '🖥️'),
+    h('div', { class: 'main-txt' }, h('b', {}, 'Espelhar tela + mouse e teclado'),
+      h('span', {}, 'Veja a tela do PC e controle tudo dali')),
+    h('div', { class: 'main-go' }, '›'));
+  view.append(conn, main, mirrorCard,
     h('h2', {}, 'Ações rápidas', h('span', { class: 'grow' }), h('button', { onclick: editQuick }, 'editar')),
     renderQuick(), h('h2', { class: 'more-title' }, 'Outras funções'), search, body);
   const draw = () => {
     const q = search.value.trim().toLowerCase();
     body.innerHTML = '';
-    const list = remotes.filter((r) => (q || r.id !== 'trackpad') && (!q || (r.name + ' ' + r.cat).toLowerCase().includes(q)));
+    const list = remotes.filter((r) => (q || (r.id !== 'trackpad' && r.id !== 'mirror')) && (!q || (r.name + ' ' + r.cat).toLowerCase().includes(q)));
     const groups = {};
     if (!q) {
       const order = [...favs];
@@ -500,8 +505,9 @@ document.addEventListener('click', autoFullscreen, { passive: true, capture: tru
 
 
 // ============================================================ TRACKPAD
-function viewTrackpad() {
+function viewTrackpad(r, opts = {}) {
   view.className = 'full';
+  const mp = opts.mirror ? mirrorPanel() : null;
   // só um aviso: não é tocável, o toque passa direto para o trackpad
   const padMsg = h('div', { class: 'pad-msg' });
   const pad = h('div', { id: 'pad' }, h('div', { class: 'pad-center' }, padMsg,
@@ -554,7 +560,7 @@ function viewTrackpad() {
   };
   const tool = (txt, title, fn, cls = '') => h('button', { class: 'tool ' + cls, title, onclick: fn }, txt);
   // área de deslizar ocupa a tela toda; botões do mouse juntos no canto inferior direito
-  view.append(h('div', { class: 'pad-wrap' }, pad, strip,
+  const padWrap = h('div', { class: 'pad-wrap' }, pad, strip,
     h('div', { class: 'pad-tools' },
       h('button', { class: 'tool menu-tool only-land', title: 'Voltar ao menu', onclick: () => go('home') },
         h('span', { html: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" d="M20 12H5m6-7-7 7 7 7"/></svg>' }), h('small', {}, 'Menu')),
@@ -569,7 +575,9 @@ function viewTrackpad() {
         svgI('<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M9 4h6v3H9zM9 5.5H6v15h12v-15h-3"/><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M9 11h6M9 15h4"/>', 20)),
       h('button', { class: 'tool q-desk', title: 'Mostrar a área de trabalho (Win+D)', onclick: () => { buzz(); send({ t: 'key', k: 'win+d' }); } },
         h('span', { html: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M3 4h18v12H3zM5 6v8h14V6zM8 18h8v2H8z"/></svg>' }), h('small', {}, 'Área de trab.'))),
-    h('div', { class: 'mouse-cluster' }, mb('Esq.', 'left'), mb('Meio', 'middle'), mb('Dir.', 'right'))));
+    h('div', { class: 'mouse-cluster' }, mb('Esq.', 'left'), mb('Meio', 'middle'), mb('Dir.', 'right')));
+  if (mp) { view.append(h('div', { class: 'mirror-split' }, mp.el, padWrap)); document.body.classList.add('mirror-mode'); }
+  else view.append(padWrap);
   document.body.classList.add('fullview');
   dockKb(true);
 
@@ -675,7 +683,7 @@ function viewTrackpad() {
   }, { passive: false });
   const stripEnd = () => setEdge(0);
   strip.addEventListener('touchend', stripEnd); strip.addEventListener('touchcancel', stripEnd);
-  cleanup = () => { setEdge(0); endPinch(); msgEvents.forEach((ev) => (ev === 'fullscreenchange' ? document : window).removeEventListener(ev, updMsg)); window.removeEventListener('mousemove', mm); if (dragLock) send({ t: 'up', b: 'left' }); if (dragging) send({ t: 'up', b: 'left' }); };
+  cleanup = () => { if (mp) { mp.stop(); document.body.classList.remove('mirror-mode'); } setEdge(0); endPinch(); msgEvents.forEach((ev) => (ev === 'fullscreenchange' ? document : window).removeEventListener(ev, updMsg)); window.removeEventListener('mousemove', mm); if (dragLock) send({ t: 'up', b: 'left' }); if (dragging) send({ t: 'up', b: 'left' }); };
 }
 
 // ============================================================ TECLADO ESTENDIDO
@@ -1099,27 +1107,26 @@ function viewMic() {
 }
 
 // ============================================================ DUPLICAÇÃO DE TELA
-function viewMirror() {
-  view.className = 'full';
+// Duplicação de tela + todo o controle do Mouse e teclado (embaixo em pé, ao lado deitado)
+function viewMirror(r) { viewTrackpad(r, { mirror: true }); }
+function mirrorPanel() {
   const mons = info.monitors.length ? info.monitors : [{ width: 0, height: 0 }];
-  const monSel = h('select', {}, mons.map((m, i) => h('option', { value: i + 1 }, `Tela ${i + 1}${m.width ? ` (${m.width}×${m.height})` : ''}`)));
-  const qSel = h('select', {}, [['low', 'Qualidade baixa'], ['med', 'Média'], ['high', 'Alta'], ['max', 'Máxima']].map(([v, l]) => h('option', { value: v }, l)));
+  const monSel = h('select', { title: 'Qual tela do PC' }, mons.map((m, i) => h('option', { value: i + 1 }, `Tela ${i + 1}${m.width ? ` (${m.width}×${m.height})` : ''}`)));
+  const qSel = h('select', { title: 'Qualidade da imagem' }, [['low', 'Qualidade baixa'], ['med', 'Qualidade média'], ['high', 'Qualidade alta'], ['max', 'Qualidade máxima']].map(([v, l]) => h('option', { value: v }, l)));
   qSel.value = settings.mirrorQ;
-  const modeSel = h('select', {}, h('option', { value: 'click' }, 'Toque = clique'), h('option', { value: 'move' }, 'Toque = só mover'), h('option', { value: 'view' }, 'Só assistir'));
+  const modeSel = h('select', { title: 'O que o toque na imagem faz' }, h('option', { value: 'click' }, 'Toque = clique'), h('option', { value: 'move' }, 'Toque = só mover'), h('option', { value: 'view' }, 'Só assistir'));
+  modeSel.value = settings.mirrorMode || 'click';
+  modeSel.onchange = () => { settings.mirrorMode = modeSel.value; saveSettings(); };
   let zoom = 1;
-  const zoomBtn = h('button', { class: 'secondary', onclick: () => { zoom = zoom >= 3 ? 1 : zoom + 1; img.style.width = zoom * 100 + '%'; zoomBtn.textContent = `🔍 ${zoom}x`; } }, '🔍 1x');
-  const fsBtn = h('button', { class: 'secondary', onclick: async () => {
-    try { if (!document.fullscreenElement) { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation.lock('landscape').catch(() => { }); } else { autoFull = false; await document.exitFullscreen(); } } catch { }
-  } }, '⛶');
+  const zoomBtn = h('button', { class: 'secondary', title: 'Ampliar a imagem', onclick: () => { zoom = zoom >= 3 ? 1 : zoom + 1; img.style.width = zoom * 100 + '%'; zoomBtn.textContent = `🔍 ${zoom}x`; } }, '🔍 1x');
   const img = h('img', { id: 'mirrorImg', alt: 'Tela do PC', draggable: 'false' });
   const box = h('div', { id: 'mirrorBox' }, img);
-  view.append(h('div', { class: 'mirror-tools' }, h('button', { class: 'secondary only-land', onclick: () => history.back() }, '←'),
-    monSel, qSel, modeSel, zoomBtn, fsBtn,
-    h('button', { class: 'secondary', onclick: () => toggleKb() }, '⌨')), box);
-  document.body.classList.add('fullview');
+  const el = h('div', { class: 'mirror-pane' }, h('div', { class: 'mirror-tools' }, monSel, qSel, modeSel, zoomBtn), box);
 
   const Q = { low: [640, 40, 8], med: [1000, 55, 12], high: [1400, 70, 15], max: [1920, 82, 20] };
+  let alive = true;
   const start = () => {
+    if (!alive) return;
     const [w, q, fps] = Q[qSel.value];
     img.src = SERVER + `/mjpeg?mon=${monSel.value}&w=${w}&q=${q}&fps=${fps}&t=${encodeURIComponent(TOKEN)}&_=${Date.now()}`;
   };
@@ -1151,10 +1158,11 @@ function viewMirror() {
     const p = pos(e.clientX, e.clientY); send({ t: 'abs', x: p.x, y: p.y, mon: +monSel.value, b: modeSel.value === 'click' ? 'left' : null });
   });
   img.addEventListener('contextmenu', (e) => e.preventDefault());
-  img.onerror = () => { setTimeout(() => { if (current === 'mirror') start(); }, 1500); };
-  const vis = () => { if (document.hidden) img.src = ''; else if (current === 'mirror') start(); };
+  img.onerror = () => { setTimeout(() => { if (alive) start(); }, 1500); };
+  const vis = () => { if (document.hidden) img.src = ''; else start(); };
   document.addEventListener('visibilitychange', vis);
-  cleanup = () => { img.src = ''; document.removeEventListener('visibilitychange', vis); if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); };
+  const stop = () => { alive = false; img.src = ''; document.removeEventListener('visibilitychange', vis); };
+  return { el, stop };
 }
 
 // ============================================================ VOZ

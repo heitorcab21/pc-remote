@@ -444,3 +444,27 @@ body.at-home #kbBtn { display: none; }
 .pc-st.warn > span:first-child { color: #f2c94c; }
 .pc-st.bad > span:first-child { color: var(--red); }
 .pc-status .note { margin: 2px 0 0; }
+
+/* Espelhar tela + mouse e teclado: a tela do PC em cima (em pé) ou à esquerda (deitado), o controle no resto */
+.mirror-split { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.mirror-pane { display: flex; flex-direction: column; flex: 0 0 auto; max-height: 46%; min-height: 0; background: #000; border-bottom: 1px solid var(--line); }
+.mirror-pane #mirrorBox { flex: 1 1 auto; min-height: 0; }
+.mirror-pane .mirror-tools { flex-wrap: nowrap; overflow-x: auto; padding: 4px 6px; gap: 4px; scrollbar-width: none; }
+.mirror-pane .mirror-tools select, .mirror-pane .mirror-tools button { flex: 0 0 auto; min-width: 0; padding: 5px 8px; font-size: 12.5px; }
+.mirror-split .pad-wrap { margin-top: 6px; }
+@media (orientation: landscape) and (max-height: 560px) {
+  .mirror-split { flex-direction: row; }
+  .mirror-pane { max-height: none; flex: 0 0 56%; border-bottom: 0; border-right: 1px solid var(--line); justify-content: center; }
+  .mirror-pane #mirrorBox { flex: 0 1 auto; display: flex; align-items: center; }
+  .mirror-split .pad-wrap { margin-top: 0; }
+  body.mirror-mode .mouse-cluster { width: min(20vw, 150px); }
+  body.mirror-mode #scrollStrip { width: 46px; }
+  body.mirror-mode #pad .hint, body.mirror-mode .pad-msg { display: none; }
+}
+body.mirror-mode #pad .hint { display: none; }
+/* cartão de destaque na tela inicial */
+.mirror-card { width: 100%; display: flex; align-items: center; gap: 14px; text-align: left; cursor: pointer; margin: 0 0 6px;
+  padding: 14px 18px; border-radius: 18px; border: 1px solid #2f6fb3; background: linear-gradient(135deg, #17314f, #1b2a33); color: var(--text); }
+.mirror-card:active { filter: brightness(1.15); }
+.mirror-card-ic { font-size: 32px; }
+.mirror-card .main-txt b { font-size: 17px; }
