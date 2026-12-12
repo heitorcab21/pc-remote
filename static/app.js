@@ -808,6 +808,31 @@ new ResizeObserver(fitKbBar).observe($('#kbBar'));
 
 // ============================================================ ATUALIZAR O PROGRAMA DO PC
 // painel do "Conectar PC": abrir o programa no computador, atualizar e escanear outro PC
+// situação atual do vínculo, para a pessoa saber se precisa reconectar
+function pcStatusBox() {
+  const box = h('div', { class: 'pc-status' }, h('p', { class: 'note' }, 'Verificando a conexão...'));
+  const line = (ok, txt) => h('div', { class: 'pc-st ' + (ok === true ? 'ok' : ok === false ? 'bad' : 'warn') },
+    h('span', {}, ok === true ? '✓' : ok === false ? '✕' : '!'), h('span', {}, txt));
+  (async () => {
+    let info = null;
+    try { info = await api('/api/info'); } catch { }
+    const lines = [];
+    if (!info) {
+      lines.push(line(false, 'Sem conexão com o PC. Confira se o PC Remote está aberto no computador e se os dois estão no mesmo Wi-Fi; se mudou de PC, escaneie o QR code dele.'));
+    } else {
+      lines.push(line(true, `Conectado ao PC "${info.host}"`));
+      lines.push(line(true, `Programa do PC: versão ${info.version}`));
+      const cable = await micCheckCable();
+      lines.push(cable === true ? line(true, 'Microfone do celular pronto neste PC')
+        : cable === null ? line(null, 'Microfone: atualize o programa do PC')
+        : line(null, 'Microfone ainda não configurado neste PC (toque em 🎤 para configurar)'));
+      lines.push(h('p', { class: 'note' }, 'Está tudo certo: não precisa reconectar.'));
+      if (cable !== true) lines[lines.length - 1].textContent = 'Conectado. Só o microfone precisa ser configurado neste PC.';
+    }
+    box.replaceChildren(...lines);
+  })();
+  return box;
+}
 function pcSheet() {
   openSheet('🖥 Conectar PC', [
     ['🪟 Abrir a janela do PC Remote no computador', async () => {
@@ -815,7 +840,7 @@ function pcSheet() {
       catch { toast('Atualize o programa do PC para usar isto (ou ele não está conectado)', true); }
     }],
     HOSTED ? ['📷 Escanear o QR code de um PC (vincular outro PC)', () => scanQR()] : null,
-  ], (body) => body.append(h('h3', { style: 'margin-top:8px' }, 'Programa do PC'), pcUpdateBox()));
+  ], (body) => { body.querySelector('h3').after(pcStatusBox()); body.append(h('h3', { style: 'margin-top:8px' }, 'Programa do PC'), pcUpdateBox()); });
 }
 function pcUpdateBox() {
   const msg = h('p', { class: 'note' }, 'Verificando...');

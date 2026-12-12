@@ -435,3 +435,12 @@ body.at-home #kbBtn { display: none; }
 .conn-card .conn-ic { display: inline-flex; }
 .conn-card .conn-txt { flex: 1; }
 .conn-card .conn-go { font-size: 24px; color: #bbb; }
+
+/* situação atual no painel Conectar PC */
+.pc-status { background: #0d1014; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 4px 0 10px; display: grid; gap: 6px; }
+.pc-st { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; }
+.pc-st > span:first-child { font-weight: 800; width: 16px; text-align: center; }
+.pc-st.ok > span:first-child { color: var(--accent2); }
+.pc-st.warn > span:first-child { color: #f2c94c; }
+.pc-st.bad > span:first-child { color: var(--red); }
+.pc-status .note { margin: 2px 0 0; }
