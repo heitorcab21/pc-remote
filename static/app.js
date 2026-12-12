@@ -87,7 +87,7 @@ function send(o) {
 }
 const voiceListeners = new Set();
 function onMsg(d) {
-  if (d.t === 'hello') { if (current === 'home') setTitle(d.host); }
+  if (d.t === 'hello') { if (current === 'home') setTitle(d.host); mic.cable = undefined; micCheckCable(); }
   else if (d.t === 'done' && d.msg) toast(d.msg);
   else if (d.t === 'error') toast(d.msg, true);
   else if (d.t === 'voice') voiceListeners.forEach((f) => f(d));
@@ -764,12 +764,13 @@ function setupKbBar() {
   micB.addEventListener('pointerdown', async (e) => {
     e.preventDefault(); noKb(); micDownT = Date.now(); micWasOn = mic.on || mic.starting;
     if (micWasOn) return;
-    if (mic.cable !== true && (await micCheckCable()) !== true) { micDownT = -1; offerMicSetup(); return; }
+    // confere sempre no PC atual (outro PC pode não ter o microfone virtual)
+    if ((await micCheckCable()) !== true) { micDownT = -1; offerMicSetup(); return; }
     micStart();
   });
   micB.addEventListener('pointerup', () => {
     if (micDownT === -1) return;
-    const held = Date.now() - micDownT > 450;
+    const held = Date.now() - micDownT > 800 && mic.on;   // segurou de verdade com o microfone já ligado
     if (micWasOn) micStop(); else if (held) micStop();   // segurou = só enquanto segurava
   });
   micB.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -854,7 +855,7 @@ function pcUpdateBox() {
 // ============================================================ CELULAR COMO MICROFONE DO PC
 // Áudio do microfone → PCM 16 bits → WebSocket /mic → o PC toca num cabo de áudio virtual
 // (VB-CABLE, Steam Streaming Microphone...) que os programas usam como microfone.
-const mic = { on: false, starting: false, ws: null, stream: null, ctx: null, level: 0, pick: '', device: '', wake: null, user: false, listeners: new Set() };
+const mic = { sid: 0, on: false, starting: false, ws: null, stream: null, ctx: null, level: 0, pick: '', device: '', wake: null, user: false, listeners: new Set() };
 const micNotify = () => { $('#micBtn').classList.toggle('hidden', !mic.on); mic.listeners.forEach((f) => f()); };
 async function micStart(device) {
   if (mic.on || mic.starting) return;
@@ -862,16 +863,29 @@ async function micStart(device) {
     toast('O microfone só funciona no app instalável (link https do GitHub)', true); return;
   }
   mic.starting = true; mic.user = true; mic.device = device || mic.device; micNotify();
+  const sid = ++mic.sid;
+  const stale = () => sid !== mic.sid || !mic.user;   // desligou (ou religou) no meio do caminho
+  let stream;
   try {
-    mic.stream = await navigator.mediaDevices.getUserMedia({ audio: {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: {
       channelCount: 1, echoCancellation: settings.micEcho, noiseSuppression: settings.micNoise, autoGainControl: true } });
   } catch (e) {
-    mic.starting = false; micNotify(); toast('Sem permissão para o microfone do celular', true); return;
+    if (!stale()) { micStop(false); toast('Sem permissão para o microfone do celular', true); } return;
   }
+  if (stale()) { stream.getTracks().forEach((t) => t.stop()); return; }
+  mic.stream = stream;
+  try { await micAudio(sid, stale); }
+  catch (e) { if (!stale()) { micStop(false); toast('Não deu para ligar o microfone, toque de novo', true); } return; }
+  // se o PC não responder em 6 s, desliga e avisa (em vez de ficar "ligando" para sempre)
+  setTimeout(() => { if (sid === mic.sid && mic.starting) { micStop(false); toast('O PC não respondeu ao microfone. Toque de novo.', true); } }, 6000);
+  try { mic.wake = await navigator.wakeLock?.request('screen'); } catch { }
+}
+async function micAudio(sid, stale) {
   let ctx;
   try { ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' }); } catch { ctx = new AudioContext(); }
   mic.ctx = ctx;
   const code = "class P extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor('pcr-mic',P)";
+  if (stale()) return;
   await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'application/javascript' })));
   const src = ctx.createMediaStreamSource(mic.stream);
   const node = new AudioWorkletNode(ctx, 'pcr-mic');
@@ -894,8 +908,9 @@ async function micStart(device) {
       }
     }
   };
+  if (ctx.state === 'suspended') await ctx.resume().catch(() => { });
+  if (stale()) return;
   micConnect(ctx.sampleRate);
-  try { mic.wake = await navigator.wakeLock?.request('screen'); } catch { }
 }
 function micConnect(rate) {
   const w = mic.ws = new WebSocket(SERVER.replace(/^http/, 'ws') + `/mic?t=${encodeURIComponent(TOKEN)}`);
@@ -903,6 +918,7 @@ function micConnect(rate) {
   w.onopen = () => w.send(JSON.stringify({ rate, device: mic.device }));
   w.onmessage = (e) => {
     const d = JSON.parse(e.data);
+    if (mic.ws !== w || !mic.user) return;
     if (d.t === 'ok') { mic.on = true; mic.starting = false; mic.pick = d.pick; mic.device = d.device; buzz(20); micNotify(); }
     else if (d.t === 'error') {
       micStop(false);
@@ -932,7 +948,7 @@ function offerMicSetup() {
   ]);
 }
 function micStop(byUser = true) {
-  mic.user = false; mic.on = false; mic.starting = false;
+  mic.sid++; mic.user = false; mic.on = false; mic.starting = false;
   const w = mic.ws; mic.ws = null; try { w && w.close(); } catch { }
   mic.stream?.getTracks().forEach((t) => t.stop()); mic.stream = null;
   mic.ctx?.close().catch(() => { }); mic.ctx = null;
