@@ -497,3 +497,5 @@ body.mirror-mode #scrollStrip { background: rgba(18,22,27,.28); border-color: rg
 #bar #settingsBtn { order: 19; flex: 0 0 auto; }
 #bar #status { flex: 0 0 auto; }
 #bar #title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.pad-tools .play-tool { order: 6; color: #c2c9d1; }
