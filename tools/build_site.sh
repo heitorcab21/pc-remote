@@ -5,7 +5,14 @@ out="${1:-_site}"
 ver="$(date -u +%Y.%m.%d-%H%M)"
 [ -n "${GITHUB_SHA:-}" ] && ver="$ver-${GITHUB_SHA:0:7}"
 rm -rf "$out"; mkdir -p "$out/static"
-cp static/manifest.json static/sw.js "$out/"
+cp static/sw.js "$out/"
+# ícones com a "impressão digital" do arquivo no endereço: quando o ícone muda, o Android percebe e atualiza o app instalado sozinho
+man="$(cat static/manifest.json)"
+for f in icon-192.png icon-512.png icon.svg; do
+  h="$(md5sum "static/$f" | cut -c1-10)"
+  man="${man//\"static\/$f\"/\"static\/$f?h=$h\"}"
+done
+printf '%s\n' "$man" > "$out/manifest.json"
 # ?v=<versão> nos arquivos do app: o celular nunca usa uma cópia antiga guardada
 sed -E "s#(static/[a-z0-9-]+\.(js|css))\"#\1?v=$ver\"#g" static/index.html > "$out/index.html"
 cp static/app.js static/remotes.js static/i18n.js static/style.css static/icon.svg static/icon-192.png static/icon-512.png "$out/static/"
