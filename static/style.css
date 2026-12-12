@@ -468,3 +468,6 @@ body.mirror-mode #pad .hint { display: none; }
 .mirror-card:active { filter: brightness(1.15); }
 .mirror-card-ic { font-size: 32px; }
 .mirror-card .main-txt b { font-size: 17px; }
+
+/* engrenagem do topo igual à do Mouse e teclado, um pouco mais afastada da bolinha */
+#bar #settingsBtn { color: #c2c9d1; margin-right: 10px; display: inline-flex; align-items: center; justify-content: center; }
