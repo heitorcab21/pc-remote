@@ -1596,7 +1596,10 @@ function renderSettings() {
 let deferredInstall = null, installedOk = false;
 window.addEventListener('appinstalled', () => { installedOk = true; document.querySelectorAll('.install-card').forEach((e) => e.remove()); });
 const installBtn = h('button', { class: 'primary hidden', onclick: async () => { if (!deferredInstall) return; deferredInstall.prompt(); deferredInstall = null; installBtn.classList.add('hidden'); } }, '📲 Instalar como app');
-window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; installBtn.classList.remove('hidden'); });
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault(); deferredInstall = e; installBtn.classList.remove('hidden');
+  const c = $('.install-card'); if (c && !installApp.busy) { c.classList.add('ready'); const l = c.querySelector('b'); if (l) l.textContent = '✅ Pronto! Toque aqui para instalar'; }
+});
 
 const SPECIAL_VIEWS = { trackpad: viewTrackpad, keyboard: viewKeyboard, mirror: viewMirror, voice: viewVoice, mic: viewMic, windows: viewWindows,
   procs: viewProcs, files: viewFiles, clipboard: viewClipboard, run: viewRun, nfc: viewNfc, editor: viewEditor };
@@ -1650,14 +1653,15 @@ async function installApp() {
     return;
   }
   if (deferredInstall) return askInstall();
+  if (await appAlreadyInstalled()) { toast('O app já está instalado: abra pelo ícone PC Remote na tela inicial'); installDone(); return; }
   // Android: o Chrome só libera a janela de instalação depois que a pessoa tocou na página e ficou nela
   // uns 30 s. Enquanto isso o botão fica "preparando"; quando liberar, abre a janela do próprio Chrome.
   if (installApp.busy) return; installApp.busy = true;
-  setTimeout(() => { installApp.busy = false; }, 46000);
-  if (!$('.install-card b')) toast('Preparando a instalação... (até 30 segundos)');
+  setTimeout(() => { installApp.busy = false; }, 13000);
+  if (!$('.install-card b')) toast('Preparando a instalação...');
   const lbl = $('.install-card b'), t0 = Date.now();
-  if (lbl) lbl.textContent = 'Preparando a instalação... (até 30 segundos)';
-  while (!deferredInstall && Date.now() - t0 < 45000) await new Promise((r) => setTimeout(r, 200));
+  if (lbl) lbl.textContent = 'Preparando a instalação...';
+  while (!deferredInstall && Date.now() - t0 < 12000) await new Promise((r) => setTimeout(r, 200));
   if (deferredInstall) {
     installApp.busy = false;
     if (Date.now() - t0 < 4000) return askInstall();            // ainda vale o toque: abre direto
@@ -1667,10 +1671,10 @@ async function installApp() {
   }
   installApp.busy = false;
   if (lbl) lbl.textContent = 'Instalar o app no celular';
-  if (await appAlreadyInstalled()) { toast('O app já está instalado: abra pelo ícone PC Remote na tela inicial'); installDone(); return; }
   openSheet('Instalar no celular', [], (b) => b.append(h('div', { class: 'note', html:
-    'Este navegador não abriu a instalação automática. Toque no menu <b>⋮</b> (canto de cima) → <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.<br><br>' +
-    'Funciona melhor pelo <b>Chrome</b>. Se a opção não aparecer, o app já pode estar instalado: procure o ícone <b>PC Remote</b> na tela inicial.' })));
+    'O Chrome não liberou a instalação por botão neste celular (acontece quando o app já foi instalado ou a instalação foi recusada antes).<br><br>' +
+    '<b>Instale pelo menu:</b> toque nos <b>⋮</b> (canto de cima do Chrome) → <b>Instalar app</b> (ou <b>Adicionar à tela inicial</b> → <b>Instalar</b>).<br><br>' +
+    'Se a opção não aparecer, o app já está instalado: procure o ícone <b>PC Remote</b> na tela inicial ou em Configurações → Apps. Pelo WhatsApp/Instagram não funciona: abra o link no <b>Chrome</b>.' })));
 }
 // ---------- leitor de QR code com a câmera (dentro do app)
 function parsePairing(text) {
