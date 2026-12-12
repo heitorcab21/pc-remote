@@ -65,7 +65,7 @@ async function api(path, opts = {}) {
 // ============================================================ conexão
 let ws, info = { monitors: [], http_port: 8000, https_port: 8443 };
 const queue = [];
-let fails = 0, retryT = null;
+let fails = 0, retryT = null, offline = false;
 let everConnected = store.get('linked', '') === SERVER;   // este celular já conectou neste PC alguma vez
 function connect() {
   if (!SERVER) return;
@@ -75,7 +75,7 @@ function connect() {
     clearTimeout(limit);
     if (ws !== w || w.lost) return; w.lost = true;
     $('#status').classList.remove('on'); fails++;
-    if (fails >= 2 || everConnected) { health.pc = false; updBadge(); if (HOSTED) connBanner(true); }
+    if (fails >= 2 || everConnected) { offline = true; health.pc = false; updBadge(); connBanner(true); }
     retryT = setTimeout(connect, Math.min(1200 * fails, 4000));
   };
   // PC desligado não responde nada: desiste em 5 s e tenta de novo, em vez de esperar minutos
@@ -83,9 +83,10 @@ function connect() {
   w.onopen = () => {
     clearTimeout(limit);
     if (ws !== w || w.lost) return w.close();
-    $('#status').classList.add('on'); fails = 0; health.pc = true; setTimeout(() => checkHealth(true), 800);
+    $('#status').classList.add('on'); fails = 0; offline = false; health.pc = true; updBadge(); setTimeout(() => checkHealth(true), 800);
     if (!dataLoaded) refreshData(); // conexão liberou agora
     everConnected = true; store.set('linked', SERVER); connBanner(false);
+    if (!$('#sheet').classList.contains('hidden') && $('#sheet .pc-status')) pcSheet();   // janela aberta: mostra que conectou
     while (queue.length) { const q = queue.shift(); if (Date.now() - q.at < 10000) w.send(q.s); } // toque antigo não dispara depois
   };
   w.onclose = lost;
@@ -263,6 +264,7 @@ function go(id, push = true) {
   setTimeout(updFsExit, 0);
 
   document.body.classList.toggle('at-home', id === 'home');
+  connBanner(offline);
   if (push) history.pushState({ id }, '', '#' + id);
   if (id === 'home') return renderHome();
   if (id === 'settings') return renderSettings();
@@ -303,6 +305,7 @@ function renderHome() {
   const conn = h('button', { class: 'conn-card', onclick: () => pcSheet() },
     h('span', { class: 'conn-ic', html: '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M3 3h8v8H3zm2 2v4h4V5zm8-2h8v8h-8zm2 2v4h4V5zM3 13h8v8H3zm2 2v4h4v-4zm8-2h2v2h-2zm2 2h2v2h-2zm-2 2h2v2h-2zm4 0h2v2h-2zm2-4h2v2h-2zm0 4h2v4h-4v-2h2zm-4 2h2v2h-2z"/></svg>' }),
     h('span', { class: 'conn-txt' }, 'Conectar PC'),
+    h('span', { class: 'conn-off' + (health.pc === false ? '' : ' hidden') }, 'Sem Conexão'),
     h('span', { class: 'conn-badge' + (healthProblem() ? '' : ' hidden'), title: 'Algo precisa de atenção: toque para ver' }, '!'),
     h('span', { class: 'conn-go' }, '›'));
   setTimeout(() => checkHealth(), 1500);
@@ -887,7 +890,7 @@ async function checkHealth(force = false) {
 setInterval(() => checkHealth(true), 600000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkHealth(); });
 function healthProblem() { return health.pc === false || !!health.pcUpd || !!health.appUpd; }
-function updBadge() { const b = $('.conn-badge'); if (b) b.classList.toggle('hidden', !healthProblem()); }
+function updBadge() { const b = $('.conn-badge'); if (b) b.classList.toggle('hidden', !healthProblem()); $('.conn-off')?.classList.toggle('hidden', health.pc !== false); }
 
 // situação atual do vínculo, para a pessoa saber se precisa reconectar
 function pcStatusBox() {
@@ -896,10 +899,18 @@ function pcStatusBox() {
     h('span', {}, ok === true ? '✓' : ok === false ? '✕' : '!'), h('span', {}, txt));
   (async () => {
     let info = null;
-    try { info = await api('/api/info', { timeout: 5000 }); } catch { }
+    if (!offline) try { info = await api('/api/info', { timeout: 5000 }); } catch { }
     const lines = [];
     if (!info) {
-      lines.push(line(false, 'Sem conexão com o PC. Confira se o PC Remote está aberto no computador e se os dois estão no mesmo Wi-Fi; se mudou de PC, escaneie o QR code dele.'));
+      lines.push(line(false, 'Sem conexão com o PC'));
+      if (navigator.connection?.type === 'cellular') lines.push(line(null, 'O celular está nos dados móveis (4G/5G): ligue o Wi-Fi, na mesma rede do PC.'));
+      lines.push(h('p', { class: 'note' }, 'Ligue o PC e abra o PC Remote nele, no mesmo Wi-Fi. O celular conecta sozinho assim que ele aparecer.'));
+      const again = h('button', { class: 'primary', style: 'width:100%;margin-top:4px', onclick: () => {
+        again.disabled = true; again.textContent = 'Tentando conectar...'; reconnectNow();
+        setTimeout(() => { if (again.isConnected && offline) { again.disabled = false; again.textContent = '🔄 Tentar agora'; toast('Ainda sem conexão com o PC', true); } }, 5500);
+      } }, '🔄 Tentar agora');
+      lines.push(again);
+      if (HOSTED) lines.push(h('p', { class: 'note' }, 'PC ligado, no mesmo Wi-Fi, e mesmo assim não conecta? Autorize de novo ou abra direto:'), connHelpRow('secondary'));
     } else {
       lines.push(line(true, `Conectado ao PC "${info.host}"`));
       await checkHealth(true);
@@ -927,6 +938,7 @@ function pcSheet() {
       catch { toast('Atualize o programa do PC para usar isto (ou ele não está conectado)', true); }
     }],
     HOSTED ? ['📷 Escanear o QR code de um PC (vincular outro PC)', () => scanQR()] : null,
+    HOSTED ? ['🔁 Trocar de PC / baixar o programa do PC', () => go('setup')] : null,
     HOSTED ? ['⛓️‍💥 Desvincular PC (desconectar e esquecer este PC)', () => unlinkPC()] : null,
   ], (body) => { body.querySelector('h3').after(pcStatusBox()); body.append(h('h3', { style: 'margin-top:8px' }, 'Programa do PC'), pcUpdateBox()); });
 }
@@ -1670,20 +1682,26 @@ async function refreshData() {
 
 // ---------- app hospedado: aviso quando não consegue falar com o PC
 let bannerEl = null;
+function connHelpRow(cls) {
+  return h('div', { class: 'conn-help' },
+    h('button', { class: cls, onclick: () => { location.href = SERVER + '/trust?back=' + encodeURIComponent(appBase()); } }, '🔐 Autorizar este PC'),
+    h('button', { class: 'secondary', onclick: () => { location.href = `http://${serverHost()}:${info.http_port || 8000}/?t=${encodeURIComponent(TOKEN)}`; } }, '🌐 Abrir direto'));
+}
+// Tela inicial: só a caixa Conectar PC avisa ("Sem Conexão" + !). Outras telas: faixa fina que abre a mesma janela.
+// Aviso grande só na primeira conexão, quando a pessoa precisa autorizar o PC.
 function connBanner(show) {
-  if (!show) { if (bannerEl) { bannerEl.remove(); bannerEl = null; } return; }
-  if (bannerEl || current === 'setup') return;
-  const port = info.http_port || 8000;
-  bannerEl = h('div', { class: 'banner' },
-    h('b', {}, everConnected ? '⚠️ Sem conexão com o PC' : '🔐 Falta autorizar este PC'),
-    h('p', {}, everConnected
-      ? 'Ligue o PC e abra o PC Remote nele, no mesmo Wi-Fi. O celular conecta sozinho assim que ele aparecer.'
-      : 'Confira se o PC Remote está aberto no PC. Depois toque em "Autorizar este PC". No aviso do navegador, escolha Avançado → Continuar (o certificado é do seu PC). Se pedir acesso à rede local, toque em Permitir.'),
-    everConnected ? h('button', { class: 'primary', style: 'width:100%;margin-bottom:6px', onclick: () => { toast('Tentando conectar...'); reconnectNow(); } }, '🔄 Tentar agora') : null,
-    h('div', { class: 'row' },
-      h('button', { class: everConnected ? 'secondary' : 'primary', onclick: () => { location.href = SERVER + '/trust?back=' + encodeURIComponent(appBase()); } }, '🔐 Autorizar este PC'),
-      h('button', { class: 'secondary', onclick: () => { location.href = `http://${serverHost()}:${port}/?t=${encodeURIComponent(TOKEN)}`; } }, '🌐 Abrir direto')),
-    h('button', { class: 'secondary', style: 'width:100%;margin-top:6px', onclick: () => go('setup') }, 'Trocar de PC / downloads'));
+  if (bannerEl) { bannerEl.remove(); bannerEl = null; }
+  if (!show || !SERVER || current === 'setup') return;
+  if (everConnected || !HOSTED) {
+    if (current === 'home') return;
+    bannerEl = h('button', { class: 'conn-strip', onclick: () => pcSheet() }, '⚠️ Sem conexão com o PC: toque para ver');
+  } else {
+    bannerEl = h('div', { class: 'banner' },
+      h('b', {}, '🔐 Falta autorizar este PC'),
+      h('p', {}, 'Confira se o PC Remote está aberto no PC. Depois toque em "Autorizar este PC". No aviso do navegador, escolha Avançado → Continuar (o certificado é do seu PC). Se pedir acesso à rede local, toque em Permitir.'),
+      connHelpRow('primary'),
+      h('button', { class: 'secondary', style: 'width:100%', onclick: () => go('setup') }, 'Trocar de PC / downloads'));
+  }
   document.body.insertBefore(bannerEl, view);
 }
 
