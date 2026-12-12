@@ -1637,23 +1637,36 @@ async function appAlreadyInstalled() {
   try { return !!(navigator.getInstalledRelatedApps && (await navigator.getInstalledRelatedApps()).length); } catch { return false; }
 }
 function installDone() { installedOk = true; document.querySelectorAll('.install-card').forEach((e) => e.remove()); }
+async function askInstall() {   // abre a janela de confirmação do próprio navegador
+  const ev = deferredInstall; deferredInstall = null;
+  ev.prompt(); const r = await ev.userChoice.catch(() => ({}));
+  if (r.outcome === 'accepted') { toast('App instalado! Abra pelo ícone na tela inicial'); installDone(); }
+  else { const l = $('.install-card b'); if (l) l.textContent = 'Instalar o app no celular'; $('.install-card')?.classList.remove('ready'); }
+}
 async function installApp() {
   if (isIOS()) {      // iPhone: a Apple não deixa abrir a instalação por botão, só pelo Compartilhar
     openSheet('Instalar no iPhone', [], (b) => b.append(h('div', { class: 'note', html:
       '1. Toque em <b>Compartilhar</b> (o quadrado com a seta, embaixo no Safari).<br>2. Toque em <b>Adicionar à Tela de Início</b>.<br>3. Toque em <b>Adicionar</b>.<br><br>Precisa ser pelo <b>Safari</b>.' })));
     return;
   }
-  if (!deferredInstall) {   // Android: o Chrome às vezes demora uns segundos para liberar a instalação
-    toast('Preparando a instalação...');
-    const t0 = Date.now();
-    while (!deferredInstall && Date.now() - t0 < 3500) await new Promise((r) => setTimeout(r, 150));
-  }
+  if (deferredInstall) return askInstall();
+  // Android: o Chrome só libera a janela de instalação depois que a pessoa tocou na página e ficou nela
+  // uns 30 s. Enquanto isso o botão fica "preparando"; quando liberar, abre a janela do próprio Chrome.
+  if (installApp.busy) return; installApp.busy = true;
+  setTimeout(() => { installApp.busy = false; }, 46000);
+  if (!$('.install-card b')) toast('Preparando a instalação... (até 30 segundos)');
+  const lbl = $('.install-card b'), t0 = Date.now();
+  if (lbl) lbl.textContent = 'Preparando a instalação... (até 30 segundos)';
+  while (!deferredInstall && Date.now() - t0 < 45000) await new Promise((r) => setTimeout(r, 200));
   if (deferredInstall) {
-    const ev = deferredInstall; deferredInstall = null;
-    ev.prompt(); const r = await ev.userChoice.catch(() => ({}));
-    if (r.outcome === 'accepted') { toast('App instalado! Abra pelo ícone na tela inicial'); installDone(); }
+    installApp.busy = false;
+    if (Date.now() - t0 < 4000) return askInstall();            // ainda vale o toque: abre direto
+    if (lbl) lbl.textContent = '✅ Pronto! Toque aqui para instalar';  // o navegador exige um toque novo
+    $('.install-card')?.classList.add('ready');
     return;
   }
+  installApp.busy = false;
+  if (lbl) lbl.textContent = 'Instalar o app no celular';
   if (await appAlreadyInstalled()) { toast('O app já está instalado: abra pelo ícone PC Remote na tela inicial'); installDone(); return; }
   openSheet('Instalar no celular', [], (b) => b.append(h('div', { class: 'note', html:
     'Este navegador não abriu a instalação automática. Toque no menu <b>⋮</b> (canto de cima) → <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.<br><br>' +

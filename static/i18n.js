@@ -20,6 +20,8 @@
   const RAW = `
 Mouse e teclado¦Mouse & keyboard¦Ratón y teclado
 Idioma¦Language¦Idioma
+Preparando a instalação... (até 30 segundos)¦Getting the install ready... (up to 30 seconds)¦Preparando la instalación... (hasta 30 segundos)
+✅ Pronto! Toque aqui para instalar¦✅ Ready! Tap here to install¦✅ ¡Listo! Toca aquí para instalar
 Instalar no iPhone¦Install on iPhone¦Instalar en iPhone
 Preparando a instalação...¦Getting the install ready...¦Preparando la instalación...
 O app já está instalado: abra pelo ícone PC Remote na tela inicial¦The app is already installed: open it from the PC Remote icon on your home screen¦La app ya está instalada: ábrela desde el icono PC Remote en la pantalla de inicio
