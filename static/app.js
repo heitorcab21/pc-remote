@@ -1656,6 +1656,10 @@ async function installApp() {
   if (await appAlreadyInstalled()) { toast('O app já está instalado: abra pelo ícone PC Remote na tela inicial'); installDone(); return; }
   // Android: o Chrome só libera a janela de instalação depois que a pessoa tocou na página e ficou nela
   // uns 30 s. Enquanto isso o botão fica "preparando"; quando liberar, abre a janela do próprio Chrome.
+  // A conexão com o PC usa um certificado próprio (https://IP:8443). Depois que a página fala com o PC,
+  // o Chrome marca a aba como "não segura" e recusa instalar ("Não é possível instalar o app").
+  // Então recarrega numa tela limpa, que não conecta ao PC, só para instalar.
+  if (everConnected || ws) { location.href = appBase() + '?instalar=1'; return; }
   if (installApp.busy) return; installApp.busy = true;
   setTimeout(() => { installApp.busy = false; }, 13000);
   if (!$('.install-card b')) toast('Preparando a instalação...');
@@ -1675,6 +1679,22 @@ async function installApp() {
     'O Chrome não liberou a instalação por botão neste celular (acontece quando o app já foi instalado ou a instalação foi recusada antes).<br><br>' +
     '<b>Instale pelo menu:</b> toque nos <b>⋮</b> (canto de cima do Chrome) → <b>Instalar app</b> (ou <b>Adicionar à tela inicial</b> → <b>Instalar</b>).<br><br>' +
     'Se a opção não aparecer, o app já está instalado: procure o ícone <b>PC Remote</b> na tela inicial ou em Configurações → Apps. Pelo WhatsApp/Instagram não funciona: abra o link no <b>Chrome</b>.' })));
+}
+// Tela só de instalação: não conecta ao PC, para o Chrome considerar a página segura e liberar a instalação
+function renderInstallOnly() {
+  ['#back', '#status', '#kbBtn', '#settingsBtn'].forEach((s) => { const e = $(s); if (e) e.style.visibility = 'hidden'; });
+  setTitle('PC Remote');
+  const back = () => { location.href = appBase(); };
+  const card = h('button', { class: 'install-card', onclick: async () => {
+    if (deferredInstall) return askInstall();
+    if (await appAlreadyInstalled()) { toast('O app já está instalado: abra pelo ícone PC Remote na tela inicial'); return; }
+    toast('Aguarde uns segundos e toque de novo, ou use ⋮ → Instalar app');
+  } }, h('img', { src: 'static/icon-192.png', alt: '' }),
+    h('span', { class: 'main-txt' }, h('b', {}, 'Instalar o app no celular'), h('span', {}, 'Toque aqui para abrir a confirmação do Chrome')), h('span', { class: 'conn-go' }, '›'));
+  view.append(card,
+    h('p', { class: 'note' }, 'Nesta tela o app não conecta ao PC, para o Chrome liberar a instalação. Se o botão não abrir a confirmação, toque nos ⋮ do Chrome → Instalar app.'),
+    h('button', { onclick: back }, '← Voltar sem instalar'));
+  window.addEventListener('appinstalled', () => { view.append(h('p', { class: 'note' }, '✅ Instalado! Abra pelo ícone PC Remote na tela inicial.')); });
 }
 // ---------- leitor de QR code com a câmera (dentro do app)
 function parsePairing(text) {
@@ -1816,6 +1836,7 @@ function renderSetup() {
 async function init() {
   setupKbBar();
   setupPullToRefresh();
+  if (HOSTED && qs.get('instalar') && !isStandalone()) { renderInstallOnly(); registerSW(); return; }
   if (HOSTED && !SERVER) {
     $('#back').style.visibility = 'hidden';
     ['#status', '#kbBtn', '#settingsBtn'].forEach((s) => $(s).style.visibility = 'hidden');

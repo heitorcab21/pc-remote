@@ -25,6 +25,11 @@ Instalar no iPhone¦Install on iPhone¦Instalar en iPhone
 Preparando a instalação...¦Getting the install ready...¦Preparando la instalación...
 O app já está instalado: abra pelo ícone PC Remote na tela inicial¦The app is already installed: open it from the PC Remote icon on your home screen¦La app ya está instalada: ábrela desde el icono PC Remote en la pantalla de inicio
 Instalar o app no celular¦Install the app on your phone¦Instalar la app en el teléfono
+Toque aqui para abrir a confirmação do Chrome¦Tap here to open Chrome's install prompt¦Toca aquí para abrir la confirmación de Chrome
+Nesta tela o app não conecta ao PC, para o Chrome liberar a instalação. Se o botão não abrir a confirmação, toque nos ⋮ do Chrome → Instalar app.¦On this screen the app doesn't connect to the PC, so Chrome allows installing. If the button doesn't open the prompt, tap Chrome's ⋮ → Install app.¦En esta pantalla la app no se conecta al PC, para que Chrome permita instalar. Si el botón no abre la confirmación, toca los ⋮ de Chrome → Instalar app.
+← Voltar sem instalar¦← Back without installing¦← Volver sin instalar
+✅ Instalado! Abra pelo ícone PC Remote na tela inicial.¦✅ Installed! Open it from the PC Remote icon on your home screen.¦✅ ¡Instalado! Ábrelo desde el icono PC Remote en la pantalla de inicio.
+Aguarde uns segundos e toque de novo, ou use ⋮ → Instalar app¦Wait a few seconds and tap again, or use ⋮ → Install app¦Espera unos segundos y toca de nuevo, o usa ⋮ → Instalar app
 Fica na tela inicial, abre em tela cheia e funciona como um app¦Lives on your home screen, opens full screen and works like an app¦Queda en la pantalla de inicio, abre a pantalla completa y funciona como una app
 App instalado! Abra pelo ícone na tela inicial¦App installed! Open it from the home screen icon¦¡App instalada! Ábrela desde el icono en la pantalla de inicio
 Algo precisa de atenção: toque para ver¦Something needs attention: tap to see¦Algo necesita atención: toca para ver
