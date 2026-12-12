@@ -25,6 +25,11 @@ Instalar no iPhone¦Install on iPhone¦Instalar en iPhone
 Preparando a instalação...¦Getting the install ready...¦Preparando la instalación...
 O app já está instalado: abra pelo ícone PC Remote na tela inicial¦The app is already installed: open it from the PC Remote icon on your home screen¦La app ya está instalada: ábrela desde el icono PC Remote en la pantalla de inicio
 Instalar o app no celular¦Install the app on your phone¦Instalar la app en el teléfono
+⚠️ PARA INSTALAR, O CELULAR NÃO PODE ESTAR CONECTADO A UM PC. INSTALE ANTES DE CONECTAR.¦⚠️ TO INSTALL, THE PHONE MUST NOT BE CONNECTED TO A PC. INSTALL BEFORE CONNECTING.¦⚠️ PARA INSTALAR, EL TELÉFONO NO PUEDE ESTAR CONECTADO A UN PC. INSTALA ANTES DE CONECTAR.
+⚠️ PARA INSTALAR, O CELULAR NÃO PODE ESTAR CONECTADO A UM PC.¦⚠️ TO INSTALL, THE PHONE MUST NOT BE CONNECTED TO A PC.¦⚠️ PARA INSTALAR, EL TELÉFONO NO PUEDE ESTAR CONECTADO A UN PC.
+⛓️‍💥 Desvincular PC (desconectar e esquecer este PC)¦⛓️‍💥 Unlink PC (disconnect and forget this PC)¦⛓️‍💥 Desvincular PC (desconectar y olvidar este PC)
+⛓️‍💥 Desvincular PC¦⛓️‍💥 Unlink PC¦⛓️‍💥 Desvincular PC
+Desvincular este PC? O celular desconecta e esquece o PC. Para conectar de novo, escaneie o QR code do PC.¦Unlink this PC? The phone disconnects and forgets it. To connect again, scan the PC's QR code.¦¿Desvincular este PC? El teléfono se desconecta y olvida el PC. Para conectar de nuevo, escanea el código QR del PC.
 Toque aqui para abrir a confirmação do Chrome¦Tap here to open Chrome's install prompt¦Toca aquí para abrir la confirmación de Chrome
 Nesta tela o app não conecta ao PC, para o Chrome liberar a instalação. Se o botão não abrir a confirmação, toque nos ⋮ do Chrome → Instalar app.¦On this screen the app doesn't connect to the PC, so Chrome allows installing. If the button doesn't open the prompt, tap Chrome's ⋮ → Install app.¦En esta pantalla la app no se conecta al PC, para que Chrome permita instalar. Si el botón no abre la confirmación, toca los ⋮ de Chrome → Instalar app.
 ← Voltar sem instalar¦← Back without installing¦← Volver sin instalar

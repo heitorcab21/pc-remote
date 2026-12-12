@@ -286,7 +286,8 @@ function renderHome() {
   // quem abriu pelo link e ainda não instalou: botão de instalar (some depois de instalado)
   const inst = HOSTED && !isStandalone() && !installedOk ? h('button', { class: 'install-card', onclick: installApp },
     h('img', { src: 'static/icon-192.png', alt: '' }),
-    h('span', { class: 'main-txt' }, h('b', {}, 'Instalar o app no celular'), h('span', {}, 'Fica na tela inicial, abre em tela cheia e funciona como um app')),
+    h('span', { class: 'main-txt' }, h('b', {}, 'Instalar o app no celular'), h('span', {}, 'Fica na tela inicial, abre em tela cheia e funciona como um app'),
+      h('span', { class: 'install-warn' }, '⚠️ PARA INSTALAR, O CELULAR NÃO PODE ESTAR CONECTADO A UM PC. INSTALE ANTES DE CONECTAR.')),
     h('span', { class: 'conn-go' }, '›')) : '';
   if (inst) appAlreadyInstalled().then((y) => { if (y) installDone(); });
   view.append(inst, conn, main, mirrorCard,
@@ -898,6 +899,7 @@ function pcSheet() {
       catch { toast('Atualize o programa do PC para usar isto (ou ele não está conectado)', true); }
     }],
     HOSTED ? ['📷 Escanear o QR code de um PC (vincular outro PC)', () => scanQR()] : null,
+    HOSTED ? ['⛓️‍💥 Desvincular PC (desconectar e esquecer este PC)', () => unlinkPC()] : null,
   ], (body) => { body.querySelector('h3').after(pcStatusBox()); body.append(h('h3', { style: 'margin-top:8px' }, 'Programa do PC'), pcUpdateBox()); });
 }
 function pcUpdateBox() {
@@ -1588,7 +1590,8 @@ function renderSettings() {
       h('p', { class: 'note', html: 'No Chrome: menu ⋮ → <b>Adicionar à tela inicial</b>. Instalado, segure o ícone do app para ver as <b>ações rápidas</b> (Play/Pause, Mudo, Bloquear, Mouse...). Segure qualquer botão de um controle para criar um link/atalho dele.' }),
       HOSTED ? null : h('button', { class: 'secondary', onclick: () => location.href = `${info.pages_url || 'https://heitorcab21.github.io/pc-remote/'}#s=${encodeURIComponent(`https://${serverHost()}:${info.https_port}`)}&t=${TOKEN}` }, '📲 Abrir a versão instalável (GitHub)'),
       HOSTED ? h('button', { class: 'secondary', onclick: scanQR }, '📷 Escanear QR code de outro PC') : null,
-      h('button', { class: 'secondary', onclick: () => go('setup') }, HOSTED ? '🔁 Trocar de PC / baixar o programa do PC' : '⬇ Baixar o programa do PC (.exe)')),
+      h('button', { class: 'secondary', onclick: () => go('setup') }, HOSTED ? '🔁 Trocar de PC / baixar o programa do PC' : '⬇ Baixar o programa do PC (.exe)'),
+      HOSTED && SERVER ? h('button', { class: 'secondary', onclick: () => unlinkPC() }, '⛓️‍💥 Desvincular PC') : null),
     h('h2', {}, 'Programa do PC'), pcUpdateBox(),
     h('h2', {}, 'Sobre'), h('p', { class: 'note' }, `PC Remote versão ${window.PCR_VERSION || 'local'} · ${remotes.length} controles · conectado a ${serverHost()}. Sem anúncios, sem assinatura.`),
     h('button', { class: 'secondary', style: 'width:100%', onclick: updateApp }, '🔄 Atualizar o app (buscar versão nova)'));
@@ -1659,7 +1662,7 @@ async function installApp() {
   // A conexão com o PC usa um certificado próprio (https://IP:8443). Depois que a página fala com o PC,
   // o Chrome marca a aba como "não segura" e recusa instalar ("Não é possível instalar o app").
   // Então recarrega numa tela limpa, que não conecta ao PC, só para instalar.
-  if (everConnected || ws) { location.href = appBase() + '?instalar=1'; return; }
+  if (SERVER) { needUnlinkSheet(); return; }
   if (installApp.busy) return; installApp.busy = true;
   setTimeout(() => { installApp.busy = false; }, 13000);
   if (!$('.install-card b')) toast('Preparando a instalação...');
@@ -1679,6 +1682,21 @@ async function installApp() {
     'O Chrome não liberou a instalação por botão neste celular (acontece quando o app já foi instalado ou a instalação foi recusada antes).<br><br>' +
     '<b>Instale pelo menu:</b> toque nos <b>⋮</b> (canto de cima do Chrome) → <b>Instalar app</b> (ou <b>Adicionar à tela inicial</b> → <b>Instalar</b>).<br><br>' +
     'Se a opção não aparecer, o app já está instalado: procure o ícone <b>PC Remote</b> na tela inicial ou em Configurações → Apps. Pelo WhatsApp/Instagram não funciona: abra o link no <b>Chrome</b>.' })));
+}
+// Desvincular: esquece o PC salvo e volta para a página inicial, sem conexão
+function unlinkPC(skipAsk) {
+  if (!skipAsk && !confirm(tr('Desvincular este PC? O celular desconecta e esquece o PC. Para conectar de novo, escaneie o QR code do PC.'))) return;
+  try { localStorage.removeItem('pcr.server'); localStorage.removeItem('pcr.token'); } catch { }
+  try { ws && (ws.onclose = null, ws.close()); } catch { }
+  location.href = appBase() + '?desvinculado=1';
+}
+// O Chrome não deixa instalar numa aba que conectou ao PC (o PC usa um certificado próprio)
+function needUnlinkSheet() {
+  openSheet('Instalar o app no celular', [], (b) => b.append(
+    h('p', { class: 'install-warn' }, '⚠️ PARA INSTALAR, O CELULAR NÃO PODE ESTAR CONECTADO A UM PC.'),
+    h('div', { class: 'note', html: 'O Chrome bloqueia a instalação depois que a página conecta ao PC, porque o PC usa um certificado próprio.<br><br>' +
+      '1. Toque em <b>Desvincular PC</b> aqui embaixo.<br>2. <b>Feche o Chrome por completo</b> (tire dos apps recentes) e abra o link de novo.<br>3. Toque em <b>Instalar</b>.<br>4. Abra o app instalado e escaneie o QR code do PC para conectar.' }),
+    h('button', { class: 'primary', style: 'width:100%;margin-top:10px', onclick: () => unlinkPC(true) }, '⛓️‍💥 Desvincular PC')));
 }
 // Tela só de instalação: não conecta ao PC, para o Chrome considerar a página segura e liberar a instalação
 function renderInstallOnly() {
@@ -1816,6 +1834,8 @@ function renderSetup() {
     h('div', { class: 'card' }, h('h3', {}, '📱 App para o celular'),
       isStandalone() ? h('p', { class: 'note' }, '✅ Você já está usando o app instalado.')
         : h('button', { class: 'primary big-btn', onclick: installApp }, '📲 Instalar app no celular'),
+      isStandalone() ? null : h('p', { class: 'install-warn' }, '⚠️ PARA INSTALAR, O CELULAR NÃO PODE ESTAR CONECTADO A UM PC. INSTALE ANTES DE CONECTAR.'),
+      qs.get('desvinculado') && !isStandalone() ? h('p', { class: 'note', html: '✅ PC desvinculado. Se a instalação ainda não aparecer, <b>feche o Chrome por completo</b> (tire dos apps recentes), abra este link de novo e toque em Instalar.' }) : null,
       h('p', { class: 'note' }, 'É um app web (PWA): instala direto pelo navegador, sem loja e sem APK.')),
     h('div', { class: 'card' }, h('h3', {}, '💻 Programa para o PC (Windows)'),
       h('a', { class: 'primary big-btn', href: EXE_URL }, '⬇ Baixar PCRemote.exe'),
