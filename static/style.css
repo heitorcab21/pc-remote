@@ -498,4 +498,11 @@ body.mirror-mode #scrollStrip { background: rgba(18,22,27,.28); border-color: rg
 #bar #status { flex: 0 0 auto; }
 #bar #title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.pad-tools .play-tool { order: 6; color: #c2c9d1; }
+/* em pé: volume, ⏯, print, tela cheia (ponta direita); deitado segue a ordem da coluna */
+.pad-tools .play-tool { color: #c2c9d1; }
+@media not ((orientation: landscape) and (max-height: 560px)) {
+  .pad-tools .play-tool { order: 4; }
+  .pad-tools .print-tool { order: 5; }
+  .pad-tools .fs-tool { order: 6; }
+  .pad-tools .scr-tool { order: 7; }
+}

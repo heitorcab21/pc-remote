@@ -577,8 +577,9 @@ function viewTrackpad(r, opts = {}) {
       rep(svgI(SPK + '<path d="M15.5 12h6M18.5 9v6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>'), 'Aumentar volume (segure para repetir)', 'volup'),
       rep(svgI(SPK + '<path d="M15.5 12h6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>'), 'Abaixar volume (segure para repetir)', 'voldown'),
       rep(svgI(SPK + '<path d="M16 9.5l5 5M21 9.5l-5 5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>'), 'Silenciar / tirar do mudo', 'mute', false),
+      opts.mirror ? null : tool(svgI('<path fill="currentColor" d="M1.5 6.5v11l6.5-5.5z"/><path d="M13.2 4.5 9.6 19.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path fill="currentColor" d="M15.2 6.5h2.6v11h-2.6zM19.9 6.5h2.6v11h-2.6z"/>', 24), 'Play / Pause', () => { buzz(); act('media:playpause'); }, 'play-tool'),
       tool(h('span', { class: 'ic', html: `<svg viewBox="0 0 29 24" width="29" height="24" aria-hidden="true">${PROJ}<circle cx="26.6" cy="14.75" r="1.7" fill="#ff4d4f"/></svg>` }), 'Print: recortar a tela (Win+Shift+S)', () => { buzz(); send({ t: 'key', k: 'win+shift+s' }); }, 'print-tool'),
-      opts.mirror ? scrBtn : tool(svgI('<path fill="currentColor" d="M3 5.5v13l8.5-6.5zM13.5 5.5h3.2v13h-3.2zM18.8 5.5H22v13h-3.2z"/>', 24), 'Play / Pause', () => { buzz(); act('media:playpause'); }, 'play-tool')),
+      opts.mirror ? scrBtn : null),
     h('div', { class: 'pad-quick' },
       h('button', { class: 'tool q-clip', title: 'Área de transferência (copiar e colar entre celular e PC)', onclick: () => clipSheet() },
         svgI('<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M9 4h6v3H9zM9 5.5H6v15h12v-15h-3"/><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M9 11h6M9 15h4"/>', 20)),
@@ -983,11 +984,16 @@ async function micCheckCable() {
   return mic.cable;
 }
 function offerMicSetup() {
-  openSheet(mic.cable === null ? 'Atualize o programa do PC para usar o celular como microfone'
-    : 'O celular ainda não está configurado como microfone do PC', [
-    ['⚙ Configurar agora', () => go('mic')],
+  const old = mic.cable === null;
+  openSheet(old ? 'Atualize o programa do PC para usar o celular como microfone'
+    : 'O celular ainda não está configurado como microfone deste PC', [
+    ['⚙ ' + (old ? 'Ver todos os passos' : 'Configurar agora'), () => go('mic')],
+    ['🪟 Abrir a janela do PC Remote no computador', async () => {
+      try { const r = await api('/api/show-window', { json: {} }); toast(r.ok ? 'Janela aberta no PC' : (r.msg || 'Não deu para abrir'), !r.ok); }
+      catch { toast('Atualize o programa do PC primeiro', true); }
+    }],
     ['Agora não', () => { }],
-  ]);
+  ], old ? (body) => body.append(h('h3', { style: 'margin-top:8px' }, 'Programa do PC'), pcUpdateBox()) : null);
 }
 function micStop(byUser = true) {
   mic.sid++; mic.user = false; mic.on = false; mic.starting = false;
@@ -1025,8 +1031,12 @@ function viewMic() {
     steps.append(h('h3', {}, 'Configurar (uma vez só)'),
       step(st.pc, '1. Programa do PC atualizado',
         st.pc === true ? note('Versão nova do PC Remote rodando no PC.') : h('div', {},
-          note('O PC está com uma versão antiga do PC Remote, que ainda não tem o microfone. No PC: clique no ícone do PC Remote perto do relógio → <b>Sair</b>, baixe o <b>PCRemote.exe</b> novo e abra.'),
-          b('🖥 Abrir a página de download no PC', () => act('url:' + pageUrl)))),
+          note('O programa do PC precisa ser atualizado para usar o microfone. Normalmente é só tocar em atualizar aqui embaixo:'),
+          pcUpdateBox(),
+          b('🪟 Abrir a janela do PC Remote no computador', async () => {
+            try { const r = await api('/api/show-window', { json: {} }); toast(r.ok ? 'Janela aberta no PC' : (r.msg || 'Não deu para abrir'), !r.ok); }
+            catch { toast('Este PC está com uma versão bem antiga: use o botão de cima', true); }
+          }))),
       step(st.cable === true ? true : busy ? 'wait' : false, '2. Microfone virtual no PC (VB-CABLE)',
         st.cable === true ? note('Instalado: ' + (sel.value || 'VB-CABLE') + '.') : h('div', {},
           note('É um “cabo de áudio virtual” grátis. O celular manda o som para ele, e os programas do PC enxergam como um microfone.'),
