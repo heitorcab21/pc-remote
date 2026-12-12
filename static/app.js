@@ -286,7 +286,7 @@ function renderHome() {
   const draw = () => {
     const q = search.value.trim().toLowerCase();
     body.innerHTML = '';
-    const list = remotes.filter((r) => (q || (r.id !== 'trackpad' && r.id !== 'mirror')) && (!q || (r.name + ' ' + r.cat).toLowerCase().includes(q)));
+    const list = remotes.filter((r) => (q || (r.id !== 'trackpad' && r.id !== 'mirror')) && (!q || (r.name + ' ' + r.cat + ' ' + tr(r.name) + ' ' + tr(r.cat)).toLowerCase().includes(q)));
     const groups = {};
     if (!q) {
       const order = [...favs];
@@ -1528,7 +1528,11 @@ function renderSettings() {
     return h('label', { class: 'field' }, h('span', {}, label, ': ', val), s);
   };
   const check = (label, key, after) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings[key] || null, onchange: (e) => { settings[key] = e.target.checked; saveSettings(); after && after(); } }), label);
+  const langSel = h('select', { onchange: () => setLang(langSel.value) },
+    [['auto', 'Automático (idioma do celular)'], ['pt', 'Português'], ['en', 'English'], ['es', 'Español']].map(([v, l]) => h('option', { value: v }, l)));
+  langSel.value = localStorage.getItem('pcr-lang') || 'auto';
   view.append(
+    h('h2', {}, 'Idioma'), h('div', { class: 'stack' }, langSel),
     h('h2', {}, 'Mouse'), h('div', { class: 'stack' },
       slider('Sensibilidade', 'sens', 0.5, 4, 0.1), slider('Aceleração', 'accel', 0, 2, 0.1), slider('Velocidade da rolagem', 'scroll', 0.2, 3, 0.1),
       check('Inverter direção da rolagem', 'natural'), check('Toque no trackpad = clique', 'tapClick'),
