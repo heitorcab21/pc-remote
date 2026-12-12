@@ -1083,6 +1083,13 @@ async def show_window(request):
         return web.Response(text="ok")
     return web.Response(status=404, text="sem janela")
 
+async def api_show_window(request):
+    """O celular pede para abrir a janela do PC Remote no computador."""
+    if UI_QUEUE is not None:
+        UI_QUEUE.put("show")
+        return web.json_response({"ok": True})
+    return web.json_response({"ok": False, "msg": "O PC Remote está sem janela (modo console)"})
+
 async def ws_handler(request):
     ws = web.WebSocketResponse(heartbeat=20, max_msg_size=4 * 1024 * 1024)
     await ws.prepare(request)
@@ -1385,6 +1392,7 @@ def build_app():
     r.add_get("/", index)
     r.add_get("/trust", trust)
     r.add_get("/show-window", show_window)
+    r.add_post("/api/show-window", api_show_window)
     r.add_get("/manifest.json", manifest)
     r.add_get("/sw.js", sw)
     r.add_get("/pair", pair)

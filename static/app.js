@@ -218,7 +218,7 @@ function updFsExit() {
   b.classList.toggle('hidden', !document.fullscreenElement || document.body.classList.contains('fullview'));
 }
 document.addEventListener('fullscreenchange', updFsExit);
-$('#qrBtn').onclick = () => scanQR();
+
 $('#fsExitBtn').onclick = () => { buzz(); document.exitFullscreen?.().catch(() => { }); };
 function go(id, push = true) {
   if (cleanup) { try { cleanup(); } catch { } cleanup = null; }
@@ -228,7 +228,7 @@ function go(id, push = true) {
   if (kbDock) dockKb(false);
   $('#back').style.display = id === 'home' ? 'none' : '';   // na tela inicial não ocupa espaço (sobra para o título)
   setTimeout(updFsExit, 0);
-  $('#qrBtn').classList.toggle('hidden', !(id === 'home' && HOSTED));
+
   document.body.classList.toggle('at-home', id === 'home');
   if (push) history.pushState({ id }, '', '#' + id);
   if (id === 'home') return renderHome();
@@ -266,7 +266,11 @@ function renderHome() {
     h('div', { class: 'main-txt' }, h('b', {}, 'Mouse e teclado'),
       h('span', {}, 'O controle principal: trackpad, teclado, Ctrl/Alt/Win, microfone e tela cheia')),
     h('div', { class: 'main-go' }, '›'));
-  view.append(main,
+  // caixa "Conectar PC" logo acima do Mouse e teclado
+  const conn = h('button', { class: 'conn-card', onclick: () => pcSheet() },
+    h('span', { class: 'conn-ic', html: '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M3 3h8v8H3zm2 2v4h4V5zm8-2h8v8h-8zm2 2v4h4V5zM3 13h8v8H3zm2 2v4h4v-4zm8-2h2v2h-2zm2 2h2v2h-2zm-2 2h2v2h-2zm4 0h2v2h-2zm2-4h2v2h-2zm0 4h2v4h-4v-2h2zm-4 2h2v2h-2z"/></svg>' }),
+    h('span', { class: 'conn-txt' }, 'Conectar PC'), h('span', { class: 'conn-go' }, '›'));
+  view.append(conn, main,
     h('h2', {}, 'Ações rápidas', h('span', { class: 'grow' }), h('button', { onclick: editQuick }, 'editar')),
     renderQuick(), h('h2', { class: 'more-title' }, 'Outras funções'), search, body);
   const draw = () => {
@@ -802,6 +806,16 @@ function fitKbBar() {
 new ResizeObserver(fitKbBar).observe($('#kbBar'));
 
 // ============================================================ ATUALIZAR O PROGRAMA DO PC
+// painel do "Conectar PC": abrir o programa no computador, atualizar e escanear outro PC
+function pcSheet() {
+  openSheet('🖥 Conectar PC', [
+    ['🪟 Abrir a janela do PC Remote no computador', async () => {
+      try { const r = await api('/api/show-window', { json: {} }); toast(r.ok ? 'Janela aberta no PC' : (r.msg || 'Não deu para abrir'), !r.ok); }
+      catch { toast('Atualize o programa do PC para usar isto (ou ele não está conectado)', true); }
+    }],
+    HOSTED ? ['📷 Escanear o QR code de um PC (vincular outro PC)', () => scanQR()] : null,
+  ], (body) => body.append(h('h3', { style: 'margin-top:8px' }, 'Programa do PC'), pcUpdateBox()));
+}
 function pcUpdateBox() {
   const msg = h('p', { class: 'note' }, 'Verificando...');
   const btn = h('button', { class: 'secondary', disabled: true }, '🔄 Buscar atualização do PC');
