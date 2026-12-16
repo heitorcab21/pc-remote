@@ -604,6 +604,7 @@ function viewTrackpad(r, opts = {}) {
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     return el;
   };
+  const cls = (el, c) => { el.classList.add(c); return el; };
   const tool = (txt, title, fn, cls = '') => h('button', { class: 'tool ' + cls, title, onclick: fn }, txt);
   // no Mouse e teclado abre o espelho; dentro do espelho abre as opções da tela
   const scrBtn = h('button', { class: 'tool scr-tool' + (opts.mirror ? ' on' : ''), title: opts.mirror ? 'Opções da tela do PC' : 'Ver a tela do PC (espelhar)',
@@ -615,9 +616,9 @@ function viewTrackpad(r, opts = {}) {
       h('button', { class: 'tool menu-tool only-land', title: 'Voltar ao menu', onclick: () => go('home') },
         h('span', { html: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" d="M20 12H5m6-7-7 7 7 7"/></svg>' }), h('small', {}, 'Menu')),
       fsBtn,
-      rep(svgI(SPK + '<path d="M15.5 12h6M18.5 9v6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>'), 'Aumentar volume (segure para repetir)', 'volup'),
-      rep(svgI(SPK + '<path d="M15.5 12h6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>'), 'Abaixar volume (segure para repetir)', 'voldown'),
-      rep(svgI(SPK + '<path d="M16 9.5l5 5M21 9.5l-5 5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>'), 'Silenciar / tirar do mudo', 'mute', false),
+      cls(rep(svgI(SPK + '<path d="M15.5 12h6M18.5 9v6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>'), 'Aumentar volume (segure para repetir)', 'volup'), 'vu-tool'),
+      cls(rep(svgI(SPK + '<path d="M15.5 12h6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>'), 'Abaixar volume (segure para repetir)', 'voldown'), 'vd-tool'),
+      cls(rep(svgI(SPK + '<path d="M16 9.5l5 5M21 9.5l-5 5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>'), 'Silenciar / tirar do mudo', 'mute', false), 'mute-tool'),
       opts.mirror ? null : tool(svgI('<path fill="currentColor" d="M1.5 6.5v11l6.5-5.5z"/><path d="M13.2 4.5 9.6 19.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path fill="currentColor" d="M15.2 6.5h2.6v11h-2.6zM19.9 6.5h2.6v11h-2.6z"/>', 24), 'Play / Pause', () => { buzz(); act('media:playpause'); }, 'play-tool'),
       tool(h('span', { class: 'ic', html: `<svg viewBox="0 0 29 24" width="29" height="24" aria-hidden="true">${PROJ}<circle cx="26.6" cy="14.75" r="1.7" fill="#ff4d4f"/></svg>` }), 'Print: recortar a tela (Win+Shift+S)', () => { buzz(); send({ t: 'key', k: 'win+shift+s' }); }, 'print-tool'),
       opts.mirror ? scrBtn : null),

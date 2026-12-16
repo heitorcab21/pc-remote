@@ -357,6 +357,9 @@ label.check input { width: 22px; height: 22px; accent-color: var(--accent); }
   .pad-tools { flex-wrap: nowrap; max-width: none; right: 8px; justify-content: space-between; }
   .pad-tools .fs-tool { order: 5; }
   .pad-tools .gear-tool, .pad-tools .scr-tool { order: 6; }
+  .pad-tools .mute-tool { order: -3; }   /* em pé: silenciar na ponta esquerda, aumentar volume no lugar dele */
+  .pad-tools .vd-tool { order: -2; }
+  .pad-tools .vu-tool { order: -1; }
   .pad-quick .q-desk { order: 1; }
   .pad-quick .q-clip { order: 2; }
   .pad-tools .tool { flex: 0 1 44px; min-width: 34px; }
